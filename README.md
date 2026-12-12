@@ -168,6 +168,23 @@ The dashboard has no login: publish the port on `127.0.0.1` only, as above. To u
 
 Splits are 1,000 m plus the final remainder, timed from cumulative distance and excluding pauses when the FIT timer events allow it. Swimming keeps the source's laps. Estimated values are marked in `split_quality`.
 
+### FIT sensor data
+
+Detailed exports keep the original nine sample columns first. Read `samples.fields` for the
+additional columns present in each session. They can include ground contact time (`stance_ms`),
+step length (`step_mm`), vertical oscillation (`vosc_mm`), vertical ratio (`vr_pct`), ground contact
+balance (`stance_balance_pct`), right-side power share (`right_power_pct`), sensor temperature
+(`temp_c`), grade (`grade_pct`) and GPS accuracy (`accuracy_m`). Cadence includes the fractional
+part when recorded. A power balance without a known side stays unavailable. Sensor temperature
+is a device reading and may differ from the air temperature.
+
+Missing samples stay null. `quality.sensor_sample_count` and `quality.sensor_rejected_count` count
+usable and rejected readings for the additional channels. Rebuilt splits use time-weighted running
+dynamics where samples cover at least 70% of the active interval. The session can also include
+recorded peak speed and power, average and maximum sensor temperature, average cadence and
+running dynamics, even for files without individual samples. File-level device descriptors stay out of default exports and MCP responses. Original files
+are unchanged. Existing library entries keep their previous extraction.
+
 ## Tests
 
 ```bash
@@ -175,7 +192,7 @@ Splits are 1,000 m plus the final remainder, timed from cumulative distance and 
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-236 tests, synthetic data only. They cover imports (FIT, GPX, TCX, ZIP, Apple Health), splits of any length, heart-rate zones, effort ratings, personal bests and efficiency, calendar and FIT workout files, persistence, backup and restore (including upgrading older backups), the approval rules, restoring versions, plan adherence, the context pack, the inbox folder, data cleaning, cardiac drift, training load, gear, comparisons, structured workouts read back from the `.fit` file, the diary and suggested answers, structured workouts and pool swims, possible duplicates and leaving one out of the counts, planned repetitions against recorded ones, sleep, resting heart rate and HRV from an Apple Health export, the inbox retrying files, the sandbox and its example assistant, and real MCP clients over stdio and over HTTP (token in a header or in the URL, refused without it), on the current MCP protocol (2026-07-28) and on the previous one (2025-11-25), with parallel calls. CI runs them on Linux, macOS and Windows, and checks the three launchers and the pipx install.
+242 tests, synthetic data only. They cover imports (FIT, GPX, TCX, ZIP, Apple Health), splits of any length, heart-rate zones, effort ratings, personal bests and efficiency, calendar and FIT workout files, persistence, backup and restore (including upgrading older backups), the approval rules, restoring versions, plan adherence, the context pack, the inbox folder, data cleaning, cardiac drift, training load, gear, comparisons, structured workouts read back from the `.fit` file, the diary and suggested answers, structured workouts and pool swims, possible duplicates and leaving one out of the counts, planned repetitions against recorded ones, sleep, resting heart rate and HRV from an Apple Health export, the inbox retrying files, the sandbox and its example assistant, and real MCP clients over stdio and over HTTP (token in a header or in the URL, refused without it), on the current MCP protocol (2026-07-28) and on the previous one (2025-11-25), with parallel calls. CI runs them on Linux, macOS and Windows, and checks the three launchers and the pipx install.
 
 15 browser tests drive the real page in headless Chromium (console errors, Content-Security-Policy violations, a 375 px phone screen, basic accessibility: names for every control, image alternatives, unique ids), and the code is checked with ruff and mypy:
 

@@ -137,7 +137,9 @@ def from_samples(workout, cuts, boundary_times=None):
         item["duration"] = seconds
         first = max(0, bisect_right(times, start) - 1)
         last = min(len(rows) - 1, bisect_left(times, end))
-        for output, column in [("fc_avg", "fc"), ("power", "power_w"), ("cad", "cad")]:
+        for output, column in [("fc_avg", "fc"), ("power", "power_w"), ("cad", "cad"),
+                               ("stance_ms", "stance_ms"), ("step_mm", "step_mm"),
+                               ("vosc_mm", "vosc_mm"), ("vr_pct", "vr_pct")]:
             if column not in fields:
                 continue
             ci = fields.index(column)

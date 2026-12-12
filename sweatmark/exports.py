@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 IDENTIFIERS = {"id", "hk_uuid", "uuid", "user_id", "athlete_id", "athlete_name", "serial_number",
                "source_activity_id", "source_sha256", "file", "filename", "source_file", "device_id",
-               "friendly_name", "email", "name", "title", "notes", "description"}
+               "devices", "friendly_name", "email", "name", "title", "notes", "description"}
 LOCATION_BLOCKS = {"route", "routes", "gps", "coordinates", "track", "trackpoints", "route_points", "polyline", "bounding_box"}
 
 

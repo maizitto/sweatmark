@@ -256,6 +256,81 @@ def refresh_swim_sets(workout: dict) -> bool:
     return True
 
 
+# The first nine sample columns stay stable. Append only measured FIT channels,
+# in a deterministic order, with the units already decoded by fitparse.
+FIT_SENSOR_VERSION = 1
+FIT_COLUMNS = {
+    "gps_accuracy": ("accuracy_m", "m", 0, 500),
+    "grade": ("grade_pct", "%", -50, 50),
+    "left_right_balance": ("right_power_pct", "%", 0, 100),
+    "stance_time_balance": ("stance_balance_pct", "%", 0, 100),
+    "stance_time": ("stance_ms", "ms", 40, 1000),
+    "step_length": ("step_mm", "mm", 100, 4000),
+    "temperature": ("temp_c", "°C", -60, 70),
+    "vertical_oscillation": ("vosc_mm", "mm", 1, 300),
+    "vertical_ratio": ("vr_pct", "%", 0, 60),
+}
+
+
+def _fit_value(record, key):
+    value = record.get(key)
+    if key == "left_right_balance":
+        # The FIT right flag identifies the measured side. A clear flag means
+        # unknown side, so an unflagged percentage cannot safely be inverted.
+        if value == "right":  # fitparse's enum label for the literal 0x80
+            value = 0
+        elif type(value) is int and 128 <= value <= 228:
+            value &= 0x7f
+        else:
+            return None
+    _, _, low, high = FIT_COLUMNS[key]
+    value = finite(value)
+    return round(value, 2) if value is not None and low <= value <= high else None
+
+
+def _fit_session(out, session):
+    for key, name, unit, low, high in [
+        ("avg_temperature", "sensor_temp_c", "°C", -60, 70),
+        ("max_temperature", "sensor_temp_max_c", "°C", -60, 70),
+        ("avg_stance_time_balance", "stance_balance_pct", "%", 0, 100),
+        ("avg_stance_time", "stance_ms", "ms", 40, 1000),
+        ("avg_step_length", "step_mm", "mm", 100, 4000),
+        ("avg_vertical_oscillation", "vosc_mm", "mm", 1, 300),
+        ("avg_vertical_ratio", "vr_pct", "%", 0, 60),
+        ("max_power", "power_max", "W", 0, 2500),
+    ]:
+        value = finite(session.get(key))
+        if value is not None and low <= value <= high:
+            out["session"][name] = number(value, 2)
+            out["metric_units"][name] = unit
+    cadence = first(finite(session.get("avg_running_cadence")), finite(session.get("avg_cadence")))
+    if cadence is not None and out["sport"] in {"running", "cycling"}:
+        fraction = finite(session.get("avg_fractional_cadence"))
+        if fraction is not None and 0 < fraction < 1:
+            cadence += fraction
+        out["session"]["cad_avg"] = number(cadence * (2 if out["sport"] == "running" else 1), 2)
+        out["metric_units"]["cad_avg"] = out["metric_units"]["cadence"]
+    speed = first(finite(session.get("enhanced_max_speed")), finite(session.get("max_speed")))
+    if speed is not None and 0 <= speed <= 100:
+        out["session"]["speed_max_mps"] = number(speed, 3)
+        out["metric_units"]["speed_max_mps"] = "m/s"
+
+
+def _fit_devices(fit):
+    """File-level device classes, never names, serials, ANT numbers or addresses."""
+    devices = []
+    for kind in ("file_id", "device_info"):
+        for message in fit.get_messages(kind):
+            info = {key: value for key, value in message.get_values().items()
+                    if key in {"manufacturer", "product", "garmin_product", "device_type", "antplus_device_type", "source_type"}
+                    and (type(value) is int or (isinstance(value, str) and value.isascii() and len(value) <= 40))}
+            if info and info not in devices:
+                devices.append(info)
+                if len(devices) >= 12:
+                    return devices
+    return devices
+
+
 def from_messages(session, laps, records, lengths, filename, digest, source_format, events=None):
     """Read source summaries directly; do not replace missing data with zero."""
     sport = normalized_sport(session.get("sport"))
@@ -310,11 +385,26 @@ def from_messages(session, laps, records, lengths, filename, digest, source_form
                 number(lap.get("avg_vertical_oscillation")), number(lap.get("avg_step_length")), number(lap.get("avg_vertical_ratio")),
                 number(lap.get("total_ascent")), number(lap.get("total_descent")), number(dist), number(seconds)])
     rows = []
+    sample_fields = list(SAMPLE_FIELDS)
+    counts: dict[str, int] = {}
+    rejected: dict[str, int] = {}
+    optional = []
+    if source_format == "fit":
+        _fit_session(out, session)
+        # Some sensors start mid-session. Only reserve columns that occur in this session.
+        present: set[str] = set()
+        for record in records:
+            present.update(FIT_COLUMNS.keys() & record.keys())
+        optional = [key for key in FIT_COLUMNS if key in present]
     for record in records:
         timestamp = parse_time(record.get("timestamp"))
         if timestamp is None:
             continue
         cadence = first(finite(record.get("running_cadence")), finite(record.get("cadence")))
+        if source_format == "fit":
+            fraction = finite(record.get("fractional_cadence"))
+            if cadence is not None and fraction is not None and 0 < fraction < 1:
+                cadence += fraction
         if cadence is not None and sport == "running":
             cadence *= 2
         lat, lon = finite(record.get("position_lat")), finite(record.get("position_long"))
@@ -326,10 +416,33 @@ def from_messages(session, laps, records, lengths, filename, digest, source_form
             lon = lon * 180 / 2**31 if lon is not None and source_format == "fit" else None
         rows.append([round((timestamp - start).total_seconds(), 2), number(record.get("heart_rate")),
             number(record.get("power")), number(first(record.get("enhanced_speed"), record.get("speed")), 3),
-            number(cadence), number(record.get("distance")), number(first(record.get("enhanced_altitude"), record.get("altitude"))),
+            number(cadence, 2 if source_format == "fit" else 1), number(record.get("distance")),
+            number(first(record.get("enhanced_altitude"), record.get("altitude"))),
             number(lat, 6), number(lon, 6)])
+        for key in optional:
+            field = FIT_COLUMNS[key][0]
+            value = _fit_value(record, key)
+            rows[-1].append(value)
+            if value is not None:
+                counts[field] = counts.get(field, 0) + 1
+            elif record.get(key) is not None:
+                rejected[field] = rejected.get(field, 0) + 1
+    # Keep nulls within sparse columns, but drop entirely unusable channels.
+    for index, key in reversed(list(enumerate(optional, len(sample_fields)))):
+        if FIT_COLUMNS[key][0] not in counts:
+            for row in rows:
+                del row[index]
+    for key in optional:
+        field, unit, _, _ = FIT_COLUMNS[key]
+        if field in counts:
+            sample_fields.append(field)
+            out["metric_units"][field] = unit
+    if counts:
+        out["quality"]["sensor_sample_count"] = counts
+    if rejected:
+        out["quality"]["sensor_rejected_count"] = rejected
     rows.sort(key=lambda row: row[0])
-    out["samples"] = {"fields": list(SAMPLE_FIELDS), "rows": rows}
+    out["samples"] = {"fields": sample_fields, "rows": rows}
     hr_times = [r[0] for r in rows if r[1] is not None and r[1] > 0]
     holes = [(a, b - a) for a, b in zip(hr_times, hr_times[1:]) if b - a > 30]
     out["quality"].update({"hr_sample_count": len(hr_times), "hr_gaps_over_30s": len(holes)})
@@ -456,7 +569,13 @@ def parse_upload(data: bytes, filename: str, sport_hint: str | None = None):
             fit = fitparse.FitFile(io.BytesIO(data), check_crc=True)
             keys = ["session", "lap", "record", "length", "event", "workout", "workout_step"]
             messages = {key: [m.get_values() for m in fit.get_messages(key)] for key in keys}
-            return message_groups(messages, filename, digest, "fit")
+            workouts = message_groups(messages, filename, digest, "fit")
+            devices = _fit_devices(fit)
+            for workout in workouts:
+                workout["provenance"]["fit_sensor_version"] = FIT_SENSOR_VERSION
+                if devices:
+                    workout["provenance"]["devices"] = devices
+            return workouts
         except ImportProblem:
             raise
         except Exception as error:
