@@ -10,9 +10,9 @@ maximum the file does not state, or when less than half of the lap has samples.
 """
 from __future__ import annotations
 
-import io
 from typing import Any
 
+from .fit_decoder import read_fit
 from .importers import finite, parse_time
 from .splits import overlap, valid
 
@@ -82,9 +82,8 @@ def read_steps(messages) -> list[dict]:
 def steps_from_fit(data: bytes) -> dict[str, list]:
     """Only the workout and workout_step messages of an original FIT file (for libraries
     imported before these were kept). Empty when the file has none or cannot be read."""
-    import fitparse
     try:
-        fit = fitparse.FitFile(io.BytesIO(data), check_crc=False)
+        fit = read_fit(data)
         return {key: [m.get_values() for m in fit.get_messages(key)] for key in ["workout", "workout_step"]}
     except Exception:
         return {}

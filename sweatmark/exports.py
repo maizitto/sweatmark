@@ -11,6 +11,12 @@ IDENTIFIERS = {"id", "hk_uuid", "uuid", "user_id", "athlete_id", "athlete_name",
 LOCATION_BLOCKS = {"route", "routes", "gps", "coordinates", "track", "trackpoints", "route_points", "polyline", "bounding_box"}
 
 
+def is_identifier(key):
+    # Developer keys can contain spaces or hyphens, including in column headers.
+    name = "_".join(key.lower().replace("-", " ").split())
+    return name in IDENTIFIERS or name.endswith("_uuid")
+
+
 def is_location(key):
     key = key.lower()
     return (key in LOCATION_BLOCKS or key in {"lat", "lon", "lng", "latitude", "longitude"}
@@ -35,13 +41,13 @@ def redact(value, include_gps=False, include_identifiers=False):
                 raise ValueError("Inconsistent table in the source data: fields cannot be filtered safely.")
             keep = [i for i, field in enumerate(fields)
                     if (include_gps or not is_location(field))
-                    and (include_identifiers or field.lower() not in IDENTIFIERS)]
+                    and (include_identifiers or not is_identifier(field))]
             columnar[header] = [fields[i] for i in keep]
             columnar[rows_key] = [[row[i] for i in keep] for row in value[rows_key]]
     for key, item in value.items():
         if not include_gps and is_location(key):
             continue
-        if not include_identifiers and key.lower() in IDENTIFIERS:
+        if not include_identifiers and is_identifier(key):
             continue
         if key in columnar:
             result[key] = redact(columnar[key], include_gps, include_identifiers)

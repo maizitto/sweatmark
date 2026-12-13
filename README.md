@@ -10,6 +10,8 @@
 
 Sweatmark imports FIT, GPX, TCX and JSON workout files, a whole Strava export or an Apple Health export, into a local library, and picks up new files from an inbox folder by itself. It shows each session's data and splits, keeps your goal, your training plan and a training diary, and compares the plan with what you actually did. An AI assistant such as Claude Desktop connects over [MCP](https://modelcontextprotocol.io); a chat without MCP can get the same picture from a context pack you copy. It can read all of this, but it cannot edit it: it can only **propose** a change to the goal or plan, with a reason and the workouts it is based on, or suggest an answer to a diary question. You review the before/after, keep all of it or only some changes, leave a note the assistant can read, and approve or reject. Every accepted change is kept as a new version.
 
+[Implementation log](docs/CHANGELOG.md)
+
 ## Try it
 
 You need **Python 3.11 or later** ([python.org](https://www.python.org/downloads/)). Download the repository (**Code → Download ZIP**) and extract it, then:

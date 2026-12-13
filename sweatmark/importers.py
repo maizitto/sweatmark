@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import io
 import json
 import math
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 
-import fitparse
-
+from .fit_decoder import read_fit, session_values
 from .splits import normalize_splits
 
 LAP_FIELDS = ["i", "fc_avg", "fc_max", "power", "cad", "pace", "stance_ms",
@@ -259,6 +257,7 @@ def refresh_swim_sets(workout: dict) -> bool:
 # The first nine sample columns stay stable. Append only measured FIT channels,
 # in a deterministic order, with the units already decoded by fitparse.
 FIT_SENSOR_VERSION = 1
+FIT_IDENTITY_VERSION = 1
 FIT_COLUMNS = {
     "gps_accuracy": ("accuracy_m", "m", 0, 500),
     "grade": ("grade_pct", "%", -50, 50),
@@ -566,9 +565,10 @@ def parse_upload(data: bytes, filename: str, sport_hint: str | None = None):
         return (parse_gpx if suffix == ".gpx" else parse_tcx)(data, filename, digest, hint)
     if suffix == ".fit":
         try:
-            fit = fitparse.FitFile(io.BytesIO(data), check_crc=True)
-            keys = ["session", "lap", "record", "length", "event", "workout", "workout_step"]
+            fit = read_fit(data)
+            keys = ["lap", "record", "length", "event", "workout", "workout_step"]
             messages = {key: [m.get_values() for m in fit.get_messages(key)] for key in keys}
+            messages["session"] = [session_values(m) for m in fit.get_messages("session")]
             workouts = message_groups(messages, filename, digest, "fit")
             devices = _fit_devices(fit)
             for workout in workouts:
