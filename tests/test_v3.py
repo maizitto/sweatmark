@@ -295,6 +295,18 @@ class WatcherTests(unittest.TestCase):
             self.assertEqual(watcher.scan(settle=60), 1)
             store.close()
 
+    def test_file_stamped_slightly_ahead_is_imported_without_settle(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as inbox:
+            store = LibraryStore(data)
+            doc = {"v": 1, "sport": "running", "ts": "2026-03-01T07:00:00Z", "session": {"dist_m": 5000, "dur_s": 1500}}
+            path = Path(inbox, "run.json")
+            path.write_text(json.dumps(doc))
+            ahead = time.time() + 0.5  # the file system clock can run ahead of time.time()
+            os.utime(path, (ahead, ahead))
+            watcher = FolderWatcher(store, inbox)
+            self.assertEqual(watcher.scan(settle=0), 1)
+            store.close()
+
     def test_missing_folder(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
             with self.assertRaises(ValueError):

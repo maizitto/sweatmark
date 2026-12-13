@@ -2,6 +2,10 @@
 
 Record changes, compatibility, tests and release status here. Use synthetic examples only.
 
+## Unreleased
+
+- Inbox folder: with no settle time, a file whose modification time is a few milliseconds ahead of the system clock (coarse clock on Windows) is imported at once instead of skipped. This made the watcher test fail now and then on Windows CI. 247 tests.
+
 ## 4.2.0 · 2026-12-13 · FIT sensor data and session handling
 
 ### Sensor channels

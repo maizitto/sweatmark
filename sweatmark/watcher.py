@@ -111,7 +111,9 @@ class FolderWatcher:
             key = str(path)
             known = remembered.get(key)
             retry = bool(known and known[:2] == signature and known[2] == "error" and _age(known[3]) > ERROR_RETRY_SECONDS)
-            if time.time() - stat.st_mtime < settle or (not retry and (
+            # settle <= 0 means import at once: a file stamped a few ms ahead of time.time()
+            # (coarse clock on Windows) must not be skipped.
+            if (settle > 0 and time.time() - stat.st_mtime < settle) or (not retry and (
                     self.seen.get(key) == signature or (known and known[:2] == signature))):
                 continue
             self.seen[key] = signature
