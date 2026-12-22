@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 import math
+from bisect import bisect_left
 from datetime import datetime, timedelta, timezone
 from pathlib import PurePosixPath
 
@@ -28,6 +29,9 @@ SPORTS = {"run": "running", "corsa": "running", "bike": "cycling", "riding": "cy
           "trail_run": "trail_running", "virtual_run": "running", "hike": "hiking",
           "weight_training": "strength_training", "biking": "cycling",
           "53": "diving"}  # FIT sport 53, newer than the fitparse profile
+# Watches count one foot in every kind of run: steps per minute are twice the recorded value.
+RUNNING = {"running", "trail_running", "treadmill_running"}
+CYCLING = {"cycling", "indoor_cycling", "mountain_biking", "road_biking"}
 # Formats whose coordinates are already in degrees (FIT stores semicircles).
 DEGREE_FORMATS = {"gpx", "tcx", "apple_health"}
 
@@ -207,7 +211,9 @@ def swim_sets(laps: list, lengths: list) -> list[list]:
     """Pool sets from recorded laps. Watches record a pause at the wall as a lap with no distance:
     it is not a set, its time is the rest after the previous set. SWOLF (seconds + strokes per
     length) is averaged over the set's own active lengths; idle lengths never count."""
-    by_index = {l.get("message_index"): l for l in lengths if isinstance(l, dict) and isinstance(l.get("message_index"), int)}
+    by_index: dict[int, dict] = {l["message_index"]: l for l in lengths
+                                 if isinstance(l, dict) and isinstance(l.get("message_index"), int)}
+    indices = sorted(by_index)
     sets = [lap for lap in laps if finite(lap.get("total_distance")) != 0]
     rows = []
     for i, lap in enumerate(sets):
@@ -226,8 +232,9 @@ def swim_sets(laps: list, lengths: list) -> list[list]:
         swolf = None
         first_length, total = lap.get("first_length_index"), finite(lap.get("num_lengths"))
         if isinstance(first_length, int) and total:
-            own = [length for k in range(int(total)) if (length := by_index.get(first_length + k))
-                   and length.get("length_type") == "active"]
+            # Only recorded lengths are visited, whatever number of lengths the file declares.
+            own = [by_index[k] for k in indices[bisect_left(indices, first_length):bisect_left(indices, first_length + int(total))]
+                   if by_index[k].get("length_type") == "active"]
             scores = [finite(l.get("total_timer_time")) for l in own], [finite(l.get("total_strokes")) for l in own]
             if own and all(v is not None for v in scores[0] + scores[1]):
                 swolf = number(sum(t + k for t, k in zip(*scores)) / len(own), 0)
@@ -303,11 +310,11 @@ def _fit_session(out, session):
             out["session"][name] = number(value, 2)
             out["metric_units"][name] = unit
     cadence = first(finite(session.get("avg_running_cadence")), finite(session.get("avg_cadence")))
-    if cadence is not None and out["sport"] in {"running", "cycling"}:
+    if cadence is not None and out["sport"] in RUNNING | CYCLING:
         fraction = finite(session.get("avg_fractional_cadence"))
         if fraction is not None and 0 < fraction < 1:
             cadence += fraction
-        out["session"]["cad_avg"] = number(cadence * (2 if out["sport"] == "running" else 1), 2)
+        out["session"]["cad_avg"] = number(cadence * (2 if out["sport"] in RUNNING else 1), 2)
         out["metric_units"]["cad_avg"] = out["metric_units"]["cadence"]
     speed = first(finite(session.get("enhanced_max_speed")), finite(session.get("max_speed")))
     if speed is not None and 0 <= speed <= 100:
@@ -349,7 +356,7 @@ def from_messages(session, laps, records, lengths, filename, digest, source_form
               "power_avg": "avg_power", "cal": "total_calories", "asc_m": "total_ascent", "desc_m": "total_descent"}
     out = {"sport": sport, "ts": iso(start), "session": {k: number(session.get(v)) for k, v in fields.items()},
            "metric_units": {"session_pace": "min/100m" if swim else "min/km", "lap_pace": "min/km",
-                            "cadence": "rpm" if sport == "cycling" else "steps/min"},
+                            "cadence": "rpm" if sport in CYCLING else "steps/min"},
            "quality": {"warnings": [], "duration_basis": "source_total_timer_time", "pace_basis": speed_source,
                        "hr_summary_basis": "source_session_summary", "segmentation_source": "recorded_laps"},
            "source_data": {"session": session, "lap": laps, "record": records, "length": lengths, "event": events or []}}
@@ -377,7 +384,7 @@ def from_messages(session, laps, records, lengths, filename, digest, source_form
             cadence = first(finite(lap.get("avg_running_cadence")), finite(lap.get("avg_cadence")))
             if cadence is not None:
                 cadence += finite(lap.get("avg_fractional_cadence")) or 0
-                if sport == "running":
+                if sport in RUNNING:
                     cadence *= 2
             out["laps"].append([i + 1, number(lap.get("avg_heart_rate")), number(lap.get("max_heart_rate")),
                 number(lap.get("avg_power")), number(cadence), pace(lap_speed), number(lap.get("avg_stance_time")),
@@ -404,7 +411,7 @@ def from_messages(session, laps, records, lengths, filename, digest, source_form
             fraction = finite(record.get("fractional_cadence"))
             if cadence is not None and fraction is not None and 0 < fraction < 1:
                 cadence += fraction
-        if cadence is not None and sport == "running":
+        if cadence is not None and sport in RUNNING:
             cadence *= 2
         lat, lon = finite(record.get("position_lat")), finite(record.get("position_long"))
         # Only the binary FIT contract guarantees semicircle units. For a legacy

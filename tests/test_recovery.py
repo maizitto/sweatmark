@@ -82,14 +82,15 @@ class RecoveryTests(unittest.TestCase):
         import_archive(self.store, self.write(export(records)))
         self.assertEqual(self.store.daily_health()[0]["sleep_min"], 7 * 60 - 20)
 
-    def test_import_again_changes_nothing_and_newer_values_replace(self):
+    def test_import_again_changes_nothing_and_a_missing_value_stays(self):
         import_archive(self.store, self.write(export(NIGHT)))
         first = self.store.daily_health()
         import_archive(self.store, self.write(export(NIGHT)))
         self.assertEqual(self.store.daily_health(), first)
         import_archive(self.store, self.write(export([quantity("RestingHeartRate", "count/min", "2026-11-03 08:00:00", 48)])))
         day = self.store.daily_health()[0]
-        self.assertEqual((day["resting_hr"], day["sleep_min"]), (48.0, None))  # the newer export's day replaces the old one
+        # The newer value replaces the old one; what this export does not have is not lost.
+        self.assertEqual((day["resting_hr"], day["sleep_min"], day["hrv_sdnn_ms"]), (48.0, 470.0, 45.2))
 
     def test_export_with_nothing_to_read(self):
         with self.assertRaises(ImportProblem):

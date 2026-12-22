@@ -10,7 +10,7 @@
   usually read as a well-paced, aerobically steady effort. Hills, heat, stops and intervals
   change it: it is meaningful on steady sessions only. For every run and ride the result says
   whether it is valid and, when not, why: no heart rate, no speed or power, under 40 minutes,
-  too little data in a half, a structured session, or halves whose average speed (or power)
+  heart rate for less than 80% of a half, a structured session, or halves whose average speed (or power)
   differ by more than 10% (intervals, a tempo finish, a progression). The percentage is given
   only when valid.
 * Route outline: at most 200 GPS points, for the route map. Never sent to assistants.
@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from .cleaning import hr_spikes
+from .importers import CYCLING, RUNNING
 from .splits import active_intervals, overlap, valid
 
 MAX_GAP_S = 30
@@ -29,8 +30,6 @@ DRIFT_MIN_COVERAGE = 0.8
 DRIFT_MAX_OUTPUT_CHANGE = 0.10
 MIN_MOVING_MPS = 0.5
 TRACK_POINTS = 200
-RUNNING = {"running", "trail_running", "treadmill_running"}
-CYCLING = {"cycling", "indoor_cycling", "mountain_biking", "road_biking"}
 
 
 def _rows(workout: dict) -> tuple[list[str], list[list]]:
@@ -136,23 +135,21 @@ def decoupling(workout: dict, fields=None, rows=None, heart=None, structured: bo
     if len(output) < 2:
         return _invalid(basis, "no_power" if basis == "power" else "no_speed")
     active = _active(workout)
-    # Active, moving intervals with both values, as (start, end, output, bpm).
+    # Active, moving intervals as (seconds, output, bpm); bpm is None where the heart rate is missing.
+    # They still take their place in the halves, so coverage is measured against all the moving time.
     spans = []
     for (t0, value), (t1, _) in zip(output, output[1:]):
         gap = t1 - t0
         if not 0 < gap <= MAX_GAP_S or (basis == "speed" and value < MIN_MOVING_MPS):
             continue
-        bpm = _hold(heart, t0)
-        if bpm is None:
-            continue
         span = overlap(t0, t1, active) if active else gap
         if span > 0:
-            spans.append((span, value, bpm))
+            spans.append((span, value, _hold(heart, t0)))
     total = sum(span for span, _, _ in spans)
     analysed_total = total - DRIFT_WARMUP_S
     if total < DRIFT_MIN_S or analysed_total <= 0:
         return _invalid(basis, "under_40_minutes", moving_minutes=round(total / 60))
-    halves: list[list[float]] = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # seconds, output x s, bpm x s
+    halves: list[list[float]] = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]  # seconds with both values, output x s, bpm x s
     clock = 0.0
     for span, value, bpm in spans:
         start, end = clock, clock + span
@@ -160,7 +157,7 @@ def decoupling(workout: dict, fields=None, rows=None, heart=None, structured: bo
         for index, (low, high) in enumerate([(DRIFT_WARMUP_S, DRIFT_WARMUP_S + analysed_total / 2),
                                              (DRIFT_WARMUP_S + analysed_total / 2, total)]):
             part = max(0.0, min(end, high) - max(start, low))
-            if part:
+            if part and bpm is not None:
                 halves[index][0] += part
                 halves[index][1] += value * part
                 halves[index][2] += bpm * part

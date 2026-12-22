@@ -6,6 +6,21 @@ Record changes, compatibility, tests and release status here. Use synthetic exam
 
 - Inbox folder: with no settle time, a file whose modification time is a few milliseconds ahead of the system clock (coarse clock on Windows) is imported at once instead of skipped. This made the watcher test fail now and then on Windows CI. 247 tests.
 
+### Fixes from the 22 December review
+
+- Best efforts: a distance sample that jumps ahead and comes back no longer removes everything recorded after it. Only the wrong samples are left out, and they count as one jump. A jump that stays is still a break, also when the distance steps back a few metres later.
+- Cardiac drift: heart-rate coverage is measured against all the moving time with speed or power. A run with 20 minutes of missing heart rate out of 60 is now reported as `low_coverage` instead of a valid percentage. Thresholds and the calculation are unchanged. Cached results are recomputed once (`METHOD` 5).
+- Cadence: trail and treadmill runs get steps per minute like other runs, and every kind of ride is labelled `rpm`. Workouts already in the library keep their previous values.
+- Apple Health: distance records out of time order no longer put a zero distance and a negative speed in the middle of a workout.
+- Daily health: a value missing from a newer export no longer erases the stored one. A value deleted in Health therefore stays in the library.
+- Watched folder: one unreadable path no longer stops the scan and is reported once. An archive in which nothing can be read is marked as an error and tried once more after an hour, instead of being recorded as a duplicate.
+- Restore: the MCP token, the MCP server settings and the watched folder stay as they are on this computer. On a new computer the assistant needs the new token.
+- MCP over HTTP: stopping the server closes its library connection.
+- Calendar export: any line break in a session's text is escaped and other control characters are dropped.
+- Memory: the number of lengths declared by a swim lap and the size of a stored compressed FIT file are bounded.
+
+271 tests on Python 3.12, ruff and mypy clean. Not released.
+
 ## 4.2.0 · 2026-12-13 · FIT sensor data and session handling
 
 ### Sensor channels

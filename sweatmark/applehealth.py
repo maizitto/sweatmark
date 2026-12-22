@@ -416,8 +416,8 @@ def to_workout(workout: dict, route: list[dict], filename: str, digest: str) -> 
         entry = row(point["timestamp"].timestamp())
         entry.update(position_lat=point["lat"], position_long=point["lon"], altitude=point["ele"], distance=round(distance, 1))
     if not route and workout["dist"]:
-        total = 0.0
-        row(workout["dist"][0][0]).setdefault("distance", 0.0)
+        total = 0.0  # records are not always in time order in the export
+        row(min(start for start, _, _ in workout["dist"])).setdefault("distance", 0.0)
         for _, end, meters in sorted(workout["dist"], key=lambda item: item[1]):
             total += meters
             row(end)["distance"] = round(total, 1)

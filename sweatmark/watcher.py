@@ -57,6 +57,7 @@ class FolderWatcher:
         self.folder = Path(folder).expanduser().resolve()
         self.interval = interval
         self.seen: dict[str, tuple[int, int]] = {}
+        self.unreadable: set[str] = set()
         self.state: dict[str, Any] = {"folder": str(self.folder), "imported": 0, "duplicates": 0, "errors": [],
                       "last_scan": None, "last_import": None, "records": [], "busy": None}
         self._stop = threading.Event()
@@ -85,20 +86,25 @@ class FolderWatcher:
 
         added = 0
         try:
-            apple = [path.parent for path in self.folder.rglob(applehealth.EXPORT_NAME)
-                     if path.is_file() and applehealth.is_export_folder(path.parent)]
-            found = []
+            apple = [path.parent for path in self.folder.rglob(applehealth.EXPORT_NAME) if _is_export(path)]
+            found: list[tuple[Path, Any]] = []
+            unreadable: dict[str, str] = {}
             for count, path in enumerate(self.folder.rglob("*")):
                 if count >= MAX_ENTRIES:
                     self._error(str(self.folder), f"More than {MAX_ENTRIES:,} files and folders: choose a smaller folder.")
                     break
-                if (path.suffix.lower() in EXTENSIONS and not path.name.startswith(".") and path.is_file()
+                if (path.suffix.lower() in EXTENSIONS and not path.name.startswith(".")
                         and not any(folder in path.parents for folder in apple)):
-                    found.append((path, path.stat()))
-            found += [(folder / applehealth.EXPORT_NAME, (folder / applehealth.EXPORT_NAME).stat()) for folder in apple]
+                    self._add(path, found, unreadable)
+            for folder in apple:
+                self._add(folder / applehealth.EXPORT_NAME, found, unreadable)
         except OSError as error:
             self._error(str(self.folder), f"Cannot read the folder: {error.strerror or error}")
             return 0
+        for key, reason in unreadable.items():
+            if key not in self.unreadable:  # said once, not at every scan
+                self._error(Path(key).name, f"Cannot read the file: {reason}")
+        self.unreadable = set(unreadable)
         # Newest first, so a very large folder still brings in recent workouts.
         found.sort(key=lambda item: item[1].st_mtime, reverse=True)
         if len(found) > MAX_FILES and self.state.get("truncated") != len(found):
@@ -123,6 +129,17 @@ class FolderWatcher:
             added += len(outcome["added"])
         self.state["last_scan"] = now()
         return added
+
+    @staticmethod
+    def _add(path: Path, found: list, unreadable: dict[str, str]):
+        """One file that cannot be read (no permission, removed meanwhile) never stops the others."""
+        try:
+            if path.is_file():
+                found.append((path, path.stat()))
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            unreadable[str(path)] = error.strerror or str(error)
 
     def _import(self, path: Path, size: int) -> dict:
         is_apple = path.name == applehealth.EXPORT_NAME
@@ -158,10 +175,23 @@ class FolderWatcher:
             self.state["last_import"] = {"file": name, "workouts": len(result["added"]), "at": now()}
         if result.get("records"):
             self.state["records"] = (result["records"] + self.state["records"])[:20]
-        return {"status": "imported" if result["added"] else "duplicate", "added": result["added"]}
+        if result["added"]:
+            status = "imported"
+        elif result.get("errors") and not result["duplicates"]:
+            status = "error"  # nothing in the archive could be read: try it once more later, like a single file
+        else:
+            status = "duplicate"
+        return {"status": status, "added": result["added"]}
 
     def _error(self, name: str, message: str):
         self.state["errors"] = ([{"file": name, "message": message[:300], "at": now()}] + self.state["errors"])[:10]
+
+
+def _is_export(path: Path) -> bool:
+    try:
+        return path.is_file() and applehealth.is_export_folder(path.parent)
+    except OSError:
+        return False
 
 
 def _age(stamp: str) -> float:

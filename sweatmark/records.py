@@ -5,8 +5,9 @@ Rules (shown to the athlete and to assistants, nothing hidden):
 * Running best efforts: the fastest stretch of a run covering 1 km, 1 mile, 5 km, 10 km,
   half marathon and marathon, found anywhere in the run from its distance samples. Time is
   elapsed time, as in a race: a pause inside the stretch counts. The start of the stretch is
-  interpolated between samples. A stretch never crosses a distance jump (cleaning.py), and
-  results faster than the world record are discarded as measurement errors.
+  interpolated between samples. A stretch never crosses a distance jump (cleaning.py); samples
+  that jump ahead and come back are left out, and the run around them still counts. Results
+  faster than the world record are discarded as measurement errors.
 * Cycling power bests: the highest average power over 5 s, 1, 5, 20 and 60 minutes, from
   the power samples. Each sample holds until the next one; gaps over 30 s count as zero.
   Windows shorter than twice the recording interval are skipped.
@@ -25,12 +26,13 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from .analysis import _active, _rows, clean_heart_rate, decoupling, hr_histogram, route_outline
-from .importers import refresh_swim_sets
+from .formats import gunzip
+from .importers import ImportProblem, refresh_swim_sets
 from .structured import executed_reps, steps_from_fit
-from .cleaning import distance_segments
+from .cleaning import distance_segments, rising_distance
 from .training import SPORT_ALIASES, local_day
 
-METHOD = 4  # bump when the rules above or in analysis.py change: cached results are recomputed
+METHOD = 5  # bump when the rules above or in analysis.py change: cached results are recomputed
 RUN_DISTANCES = [(1000, "1 km"), (1609.344, "1 mile"), (5000, "5 km"), (10000, "10 km"),
                  (21097.5, "Half marathon"), (42195, "Marathon")]
 # Men's outdoor world records in seconds, rounded down: anything faster is a measurement error.
@@ -69,16 +71,10 @@ def _median_interval(points) -> float | None:
 
 def best_distances(workout: dict, jumps: list[int] | None = None) -> dict:
     """Fastest elapsed seconds for each running distance, keyed by metres as text."""
-    raw = _series(workout, "distance_m")
-    points: list[tuple[float, float]] = []
-    top = -1.0
-    for t, d in raw:  # distance must not go backwards; keep the first sample of each time
-        if d >= top and (not points or t > points[-1][0]):
-            points.append((t, d))
-            top = d
+    points, spikes = rising_distance(_series(workout, "distance_m"), workout.get("sport"))
     segments, found = distance_segments(points, workout.get("sport"))
     if jumps is not None:
-        jumps.append(found)
+        jumps.append(found + spikes)
     result: dict[str, float] = {}
     for segment in segments:
         for key, seconds in _segment_bests(segment).items():
@@ -234,10 +230,9 @@ def _with_steps(store, workout: dict | None) -> dict | None:
         return workout
     name, data = original
     if name.lower().endswith(".gz"):
-        import gzip
         try:
-            data = gzip.decompress(data)
-        except OSError:
+            data, _ = gunzip(data, name)
+        except ImportProblem:
             return workout
     if data[8:12] != b".FIT":
         return workout

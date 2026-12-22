@@ -116,11 +116,18 @@ class HttpMcp:
             except OSError:
                 self.error = f"Port {port} is already in use."
                 return
-        app, _ = build_http_app(self.data_dir, read_only=read_only)
+        app, store = build_http_app(self.data_dir, read_only=read_only)
         config = uvicorn.Config(app, host=self.host, port=port, log_level="warning", proxy_headers=False, lifespan="on")
         server = self.server = uvicorn.Server(config)
         self.port, self.read_only = port, read_only
-        self.thread = threading.Thread(target=server.run, name="sweatmark-mcp-http", daemon=True)
+
+        def run():
+            try:
+                server.run()
+            finally:
+                store.close()  # once no request can use it any more
+
+        self.thread = threading.Thread(target=run, name="sweatmark-mcp-http", daemon=True)
         self.thread.start()
 
     def stop(self) -> None:
@@ -147,4 +154,6 @@ def main(data_dir: Path | str | None, port: int = DEFAULT_PORT, read_only: bool 
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning", proxy_headers=False)
     except KeyboardInterrupt:
         pass
+    finally:
+        store.close()
     return 0

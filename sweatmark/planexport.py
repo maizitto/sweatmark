@@ -179,7 +179,11 @@ def workouts_zip(sessions: list[dict], created: datetime | None = None) -> bytes
 
 
 def _ics_text(value: str) -> str:
-    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
+    """A text value (RFC 5545): any line break becomes \\n and other control characters are dropped,
+    so a session's text can never start a new calendar line."""
+    value = re.sub(r"\r\n|[\r\n\x0b\x0c\x85\u2028\u2029]", "\n", value)
+    value = re.sub(r"[\x00-\x08\x0e-\x1f\x7f-\x9f]", "", value)
+    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
 
 def _fold(line: str) -> str:

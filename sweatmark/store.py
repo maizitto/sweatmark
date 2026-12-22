@@ -165,6 +165,10 @@ MAX_NOTE_CHARS = 1000
 ACTIVITY_ROWS = 1000
 SCHEMA_VERSION = len(MIGRATIONS)
 MAX_WORKOUTS = 20_000
+# Settings that belong to this computer, not to the library: a restored backup must not bring in
+# another access token, open the MCP server or start watching another folder.
+LOCAL_SETTINGS = ("mcp_token", "mcp_http_enabled", "mcp_http_port", "mcp_http_read_only",
+                  "watch_folder", "watch_enabled", "sandbox")
 DATABASE_NAME = "library.sqlite3"
 
 
@@ -327,8 +331,9 @@ class LibraryStore:
     # -- Daily recovery values ----------------------------------------------------
 
     def save_daily_health(self, days: list[dict]) -> int:
-        """Store days from an export. A day's values are replaced by the newer export's; values
-        outside plausible ranges are left empty. Returns the number of days stored."""
+        """Store days from an export. A day's values are replaced by the newer export's; a value the
+        newer export does not have stays as it was. Values outside plausible ranges count as missing.
+        Returns the number of days stored."""
         limits = {"sleep_min": (0, 1440), "resting_hr": (20, 250), "hrv_sdnn_ms": (1, 500)}
         rows = []
         for day in days:
@@ -338,8 +343,11 @@ class LibraryStore:
                 rows.append((day["day"], *values, now()))
         with self.lock, self.transaction():
             self.db.executemany("""INSERT INTO daily_health(day, sleep_min, resting_hr, hrv_sdnn_ms, updated_at) VALUES (?,?,?,?,?)
-                                   ON CONFLICT(day) DO UPDATE SET sleep_min=excluded.sleep_min, resting_hr=excluded.resting_hr,
-                                   hrv_sdnn_ms=excluded.hrv_sdnn_ms, updated_at=excluded.updated_at""", rows)
+                                   ON CONFLICT(day) DO UPDATE SET
+                                   sleep_min=coalesce(excluded.sleep_min, daily_health.sleep_min),
+                                   resting_hr=coalesce(excluded.resting_hr, daily_health.resting_hr),
+                                   hrv_sdnn_ms=coalesce(excluded.hrv_sdnn_ms, daily_health.hrv_sdnn_ms),
+                                   updated_at=excluded.updated_at""", rows)
         return len(rows)
 
     def daily_health(self, since: date | None = None, until: date | None = None) -> list[dict]:
@@ -633,6 +641,7 @@ class LibraryStore:
         this app's migrations exactly (no extra tables, triggers or views), it must pass
         SQLite's integrity check, every stored JSON value must parse, and it must respect
         the limits. The current library is saved first to backups/ in the data folder.
+        LOCAL_SETTINGS stay as they are on this computer.
         """
         path = Path(path)
         _rollback_header_in_place(path)
@@ -665,9 +674,12 @@ class LibraryStore:
                 folder.mkdir(exist_ok=True, mode=0o700)
                 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
                 saved = self.backup_to(folder / f"before-restore-{stamp}-{uuid.uuid4().hex[:8]}.sqlite3")
+                kept = {key: self.setting(key) for key in LOCAL_SETTINGS}
                 candidate.backup(self.db)
                 self.db.execute("PRAGMA journal_mode=WAL")
                 self._migrate()
+                for key, value in kept.items():
+                    self.set_setting(key, value)
             return {"workouts": count, "previous_library_saved_to": str(saved)}
         finally:
             candidate.close()

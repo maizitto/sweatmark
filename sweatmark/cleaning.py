@@ -7,7 +7,8 @@ Rules (shown to the athlete and to assistants):
   contact or a wrist sensor locking onto cadence for a moment.
 * Distance jump: two consecutive distance samples that imply a speed above what the sport
   allows (running 12 m/s, cycling 30 m/s, walking 5 m/s, others 30 m/s). Usually a GPS jump.
-  A best effort is never measured across a jump.
+  A best effort is never measured across a jump. When the distance comes back to where it was
+  before the jump, only the samples in between are wrong: they are left out, nothing else is.
 
 The stored workout keeps every original value; these rules only decide what the analysis uses.
 """
@@ -43,6 +44,44 @@ def hr_spikes(points: list[tuple[float, float]]) -> set[int]:
 
 def max_speed(sport: str | None) -> float:
     return MAX_SPEED_MPS.get(sport or "", DEFAULT_MAX_SPEED)
+
+
+def rising_distance(points: list[tuple[float, float]], sport: str | None) -> tuple[list[tuple[float, float]], int]:
+    """(seconds, metres) points sorted by time, without repeated times or backward steps.
+    Samples that jump ahead are left out once a later one comes back to where the distance was
+    before the jump; without this, everything recorded after them would look like a backward step.
+    A small step back after a jump that stays is only a backward step: the jump is still there.
+    Returns the points and the number of such spikes."""
+    limit = max_speed(sport)
+    kept: list[tuple[float, float]] = []
+    jumps: list[int] = []  # indices in kept of the samples reached at an impossible speed
+    spikes = 0
+    for t, d in points:
+        if kept and t <= kept[-1][0]:
+            continue
+        if kept and d < kept[-1][1]:
+            back = _undone_jump(kept, jumps, d)
+            if back is None and len(kept) == 1 and kept[0][1] - d > limit * (t - kept[0][0]):
+                back = 0  # the very first sample was the wrong one
+            if back is None:
+                continue
+            del kept[back:]
+            jumps = [index for index in jumps if index < back]
+            spikes += 1
+        if kept and d - kept[-1][1] > limit * (t - kept[-1][0]):  # also when a spike ends higher than it began
+            jumps.append(len(kept))
+        kept.append((t, d))
+    return kept, spikes
+
+
+def _undone_jump(kept: list[tuple[float, float]], jumps: list[int], d: float) -> int | None:
+    """The jump that a lower distance undoes: it falls between the samples on the two sides of the
+    jump, nearer to the one before it."""
+    for index in reversed(jumps):
+        before, high = kept[index - 1][1], kept[index][1]
+        if before <= d <= (before + high) / 2:
+            return index
+    return None
 
 
 def distance_segments(points: list[tuple[float, float]], sport: str | None) -> tuple[list[list[tuple[float, float]]], int]:
