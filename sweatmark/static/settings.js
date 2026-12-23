@@ -7,6 +7,7 @@ const GEAR_SPORTS = ["running", "cycling", "walking", "swimming", "other"];
 
 async function loadSettings() {
   const sequence = ++settingsState.seq;
+  renderAppearance();
   try {
     const [watch, gear, heart] = await Promise.all([(await api("/api/watch")).json(), window.gearList(true), (await api("/api/settings")).json()]);
     if (sequence !== settingsState.seq) return;
@@ -19,6 +20,28 @@ async function loadSettings() {
 }
 window.loadSettings = loadSettings;
 $("#nav-settings").addEventListener("click", () => showView("settings"));
+
+// -- Appearance ---------------------------------------------------------------
+
+function renderAppearance() {
+  const panel = $("#appearance-panel");
+  if (!panel) return;
+  const current = window.sweatmarkTheme?.get() || "";
+  const options = [["", "System"], ["light", "Light"], ["dark", "Dark"]];
+  panel.innerHTML = `<div class="section-row"><h2 id="appearance-title">${escape(t("Appearance"))}</h2></div>
+    <div class="range-switch appearance-switch" role="group" aria-label="${escape(t("Appearance"))}">${options.map(([value, label]) =>
+      `<button type="button" class="chip-button" data-theme-choice="${value}" aria-pressed="${value === current}">${escape(t(label))}</button>`).join("")}</div>
+    <p class="option-note">${escape(t("Follows your device unless you choose Light or Dark."))}</p>`;
+}
+
+$("#appearance-panel")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-theme-choice]");
+  if (!button) return;
+  window.sweatmarkTheme?.set(button.dataset.themeChoice);
+  renderAppearance();
+});
+window.addEventListener("sweatmark-theme-change", () => { if (state.view === "settings") renderAppearance(); });
+renderAppearance();
 
 function renderInbox() {
   const w = settingsState.watch;
@@ -117,7 +140,7 @@ function gearForm(g) {
 function renderGear() {
   const gear = settingsState.gear;
   const editing = settingsState.editing;
-  const table = gear.length ? `<div class="table-wrap"><table class="change-table gear-table"><thead><tr><th>${escape(t("Gear"))}</th><th>${escape(t("Distance"))}</th><th>${escape(t("Sessions"))}</th><th>${escape(t("Last used"))}</th><th></th></tr></thead><tbody>${gear.map(gearRow).join("")}</tbody></table></div>` : `<p class="muted-line">${escape(t("No shoes or bikes yet."))}</p>`;
+  const table = gear.length ? `<div class="table-wrap"><table class="change-table gear-table"><thead><tr><th>${escape(t("Gear"))}</th><th>${escape(t("Distance"))}</th><th>${escape(t("Sessions"))}</th><th>${escape(t("Last used"))}</th><th></th></tr></thead><tbody>${gear.map(gearRow).join("")}</tbody></table></div>` : `<p class="muted-line">${escape(t("No shoes or bikes yet. Add a pair to track distance and get a reminder when it is time to replace them."))}</p>`;
   const form = editing === "new" ? gearForm(null) : editing ? gearForm(gear.find((g) => g.id === editing)) : "";
   $("#gear-panel").innerHTML = `<div class="section-row"><h2 id="gear-title">${escape(t("Shoes and bikes"))}</h2>${editing ? "" : `<button class="text-button" data-gear-new>${icon("plus")}${escape(t("Add"))}</button>`}</div>${table}${form}`;
   for (const bar of document.querySelectorAll("#gear-panel .gear-bar")) bar.querySelector("i").style.width = `${bar.dataset.width}%`;
@@ -161,7 +184,7 @@ $("#gear-panel").addEventListener("submit", async (event) => {
 function renderHeart(settings) {
   const value = settings.max_hr || "";
   $("#heart-panel").innerHTML = `<div class="section-row"><h2 id="heart-title">${escape(t("Maximum heart rate"))}</h2></div>
-    <form class="zones-form" id="heart-form"><label>${escape(t("Your maximum heart rate"))} <input type="number" id="heart-max" min="120" max="230" step="1" value="${escape(String(value))}" placeholder="${escape(String(settings.highest_recorded_hr || ""))}"> bpm</label><button class="button button-outline button-small" type="submit">${escape(t("Save"))}</button></form>
+    <form class="zones-form heart-form" id="heart-form"><label for="heart-max">${escape(t("Your maximum heart rate"))}</label><div class="heart-input-row"><input type="number" id="heart-max" min="120" max="230" step="1" value="${escape(String(value))}" placeholder="${escape(String(settings.highest_recorded_hr || ""))}"><span class="heart-unit">bpm</span><button class="button button-outline button-small" type="submit">${escape(t("Save"))}</button></div></form>
     <p class="option-note">${escape(t("Used for heart-rate zones, easy-run efficiency and the heart-rate training load. A value from a maximal test is best."))}${settings.highest_recorded_hr ? ` ${escape(t("The highest value in your library is {n} bpm.", { n: settings.highest_recorded_hr }))}` : ""}</p>`;
 }
 

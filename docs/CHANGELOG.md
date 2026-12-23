@@ -19,7 +19,19 @@ Record changes, compatibility, tests and release status here. Use synthetic exam
 - Calendar export: any line break in a session's text is escaped and other control characters are dropped.
 - Memory: the number of lengths declared by a swim lap and the size of a stored compressed FIT file are bounded.
 
-271 tests on Python 3.12, ruff and mypy clean. Not released.
+### Dashboard: dark theme and phone layout
+
+- Dark theme with the same colours as Sweatmark Cloud. It follows the device; Settings has a new Appearance panel to choose System, Light or Dark. The choice stays in the browser (`sweatmark-theme`), applies before the first paint and is not part of the library or of the backup.
+- Phone: sessions, plan, suggestions and gear are stacked rows instead of wide tables, the training load table fits in 320 px, the export button is full width, and the navigation brings the current section into view. No view scrolls sideways at 320, 375, 768 and 1440 px, in English and Italian.
+- Charts are drawn at the width of their panel, so labels keep their size on a phone and are thinned out instead of overlapping. They are redrawn when the window changes size.
+- Touch areas of at least 44 px on phones for buttons, links and checkboxes. The checkbox cell is now a label: a tap next to the box selects the session.
+- Text of at least 12 px, except the EXAMPLE and badge labels at 11 px and chart labels at 320 px (11.4 to 11.7 px). Text contrast of at least 4.5:1 in both themes, 3:1 for large titles; disabled controls are not measured.
+- Column titles, panel titles and icons follow one style: no numbered panels, coloured side stripes or Unicode arrows used as icons.
+- Italian: the heart-rate zones button reads "Modifica" again (the key "Change" was defined twice), checkbox labels for screen readers are translated and the efficiency axis uses the decimal comma.
+
+No change to calculations, storage, API or MCP tools. One new browser test covers the theme choice and the 320 px layout. Not checked on screen: the sleep and recovery table with real rows, because the example data has none.
+
+271 tests and 16 browser tests on Python 3.12, ruff and mypy clean. Not released.
 
 ## 4.2.0 · 2026-12-13 · FIT sensor data and session handling
 

@@ -55,13 +55,21 @@ function renderPlanPage() {
   $("#proposal-history-list").innerHTML = decided.slice(0, 20).map(decidedLine).join("");
   $("#goal-panel").innerHTML = planState.editing === "goal" ? goalForm() : goalView();
   $("#training-plan-panel").innerHTML = planState.editing === "plan" ? planForm() : planView();
-  $("#weekly-panel").innerHTML = weeklyView();
+  const panelEl = $("#weekly-panel");
+  panelEl.innerHTML = weeklyView();
+  // Ensure SVG viewBox matches rendered container width after first layout so axis text stays >= 12 px.
+  requestAnimationFrame(() => {
+    const svg = panelEl.querySelector(".weekly-svg");
+    if (!svg || !planState.weekly) return;
+    const vbWidth = Number((svg.getAttribute("viewBox") || "").split(" ")[2]);
+    if (vbWidth && Math.abs(svg.clientWidth - vbWidth) > 4) panelEl.innerHTML = weeklyView();
+  });
   refreshPendingBadge();
 }
 
 function proposalCard(p) {
   const selectable = p.changes.length > 1;
-  const pick = (i) => selectable ? `<td class="pick-cell"><input type="checkbox" data-accept="${i}" checked aria-label="Keep change ${i + 1}"></td>` : "";
+  const pick = (i) => selectable ? `<td class="pick-cell"><label class="check-hit"><input type="checkbox" data-accept="${i}" checked aria-label="${escape(t("Keep change {n}", { n: i + 1 }))}"></label></td>` : "";
   const rows = p.changes.map((c, i) => (p.target === "goal" ? goalChangeRow(c) : planChangeRow(c)).replace("<tr", `<tr data-change="${i}"`).replace(/^(<tr[^>]*>)/, `$1${pick(i)}`)).join("");
   const evidence = p.evidence?.length ? `<span>${escape(t(p.evidence.length > 1 ? "Based on {n} workouts" : "Based on 1 workout", { n: p.evidence.length }))}</span>` : "";
   return `<article class="proposal-card" data-proposal="${escape(p.id)}">
@@ -97,13 +105,13 @@ function sessionText(s) {
 
 function planChangeRow(c) {
   const label = { added: "New", removed: "Removed", changed: "Changed" }[c.change];
-  return `<tr class="change-${c.change}"><td><strong>${longDate(c.date)}</strong><small>${label}</small></td><td>${sessionText(c.before)}</td><td>${sessionText(c.after)}</td></tr>`;
+  return `<tr class="change-${c.change}"><td class="change-head"><strong>${longDate(c.date)}</strong><small>${escape(t(label))}</small></td><td data-label="${escape(t("Now"))}"><div class="change-val">${sessionText(c.before)}</div></td><td data-label="${escape(t("Suggested"))}"><div class="change-val">${sessionText(c.after)}</div></td></tr>`;
 }
 
 function goalChangeRow(c) {
   const show = (v) => v === null || v === undefined || v === "" ? "—" : escape(v);
   const names = { title: "Goal", target_date: "Target date", weekly_hours: "Hours per week", notes: "Notes" };
-  return `<tr class="change-changed"><td><strong>${names[c.field] || escape(c.field)}</strong></td><td>${show(c.before)}</td><td>${show(c.after)}</td></tr>`;
+  return `<tr class="change-changed"><td class="change-head"><strong>${escape(t(names[c.field] || c.field))}</strong></td><td data-label="${escape(t("Now"))}"><div class="change-val">${show(c.before)}</div></td><td data-label="${escape(t("Suggested"))}"><div class="change-val">${show(c.after)}</div></td></tr>`;
 }
 
 function decidedLine(p) {
@@ -182,7 +190,7 @@ function repsCompare(c) {
     <td>${r.lap ? escape([numeric(r.dur_s) ? clockText(r.dur_s) : null, numeric(r.dist_m) ? distance(r.dist_m) : null].filter(Boolean).join(" · ")) : escape(t("not recorded"))}</td>
     <td>${numeric(r.length_delta_pct) ? `${r.length_delta_pct > 0 ? "+" : ""}${r.length_delta_pct}%` : "—"}</td>
     <td>${r.target ? `<span class="in-target${r.on_target ? " good" : ""}">${escape(value(r))}${r.on_target === null ? "" : r.on_target ? " ✓" : " ✗"}</span>` : "—"}</td></tr>`).join("");
-  return `<details class="reps-compare"><summary>${escape(head)}</summary><div class="table-wrap"><table class="lap-table"><thead><tr><th>REP</th><th>${escape(t("PLANNED"))}</th><th>${escape(t("RECORDED"))}</th><th>±</th><th>${escape(t("AVERAGE"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+  return `<details class="reps-compare"><summary>${escape(head)}</summary><div class="table-wrap"><table class="lap-table"><thead><tr><th>${escape(t("Rep"))}</th><th>${escape(t("Planned"))}</th><th>${escape(t("Recorded"))}</th><th>±</th><th>${escape(t("Average"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="chart-note">${escape(t("Paired in order, first with first. Average: the whole lap's average against the planned target (✓ inside, ✗ outside); a rep can be inside on average and still drift."))}</p></details>`;
 }
 
@@ -209,7 +217,7 @@ function planView() {
   const sessions = plan?.content.sessions || [];
   const a = planState.adherence;
   const entries = a?.plan_version === plan?.version ? a.sessions : [];
-  const rows = sessions.map((s, i) => `<tr class="${entries[i]?.status || ""}"><td>${longDate(s.date)}</td><td>${escape(sportName(s.sport))}</td><td>${s.minutes} min</td><td data-user>${escape(s.description)}${s.steps?.length ? `<small class="steps-line">${icon("spark")}${escape(stepsText(s.steps))}</small>` : ""}</td><td class="actual-cell">${actualCell(entries[i])}</td></tr>`).join("");
+  const rows = sessions.map((s, i) => `<tr class="${entries[i]?.status || ""}"><td class="plan-date">${longDate(s.date)}</td><td class="plan-sport">${escape(sportName(s.sport))}</td><td class="plan-time">${s.minutes} min</td><td class="plan-notes" data-user>${escape(s.description)}${s.steps?.length ? `<small class="steps-line">${icon("spark")}${escape(stepsText(s.steps))}</small>` : ""}</td><td class="actual-cell">${actualCell(entries[i])}</td></tr>`).join("");
   const unplanned = a?.unplanned?.length ? `<p class="option-note">${t("Not in the plan:")} ${a.unplanned.map((w) => `<button class="link-button" data-open-actual="${escape(w.id)}">${escape(sportName(w.sport))} ${escape(formatDate(w.start))}</button>`).join(", ")}</p>` : "";
   const body = sessions.length ? `${a ? adherenceSummary(a) : ""}<div class="table-wrap"><table class="change-table plan-table"><thead><tr><th>Date</th><th>Sport</th><th>Time</th><th>Notes</th><th>Actual</th></tr></thead><tbody>${rows}</tbody></table></div>${unplanned}
     <p class="option-note">${escape(t("Matched by sport and day. “Different” means the duration is more than {pct}% away from the plan.", { pct: a?.rule.duration_tolerance_pct ?? 25 }))}</p>${planExports(sessions)}${revisionNote(plan, "plan")}`
@@ -221,19 +229,28 @@ function weeklyView() {
   const weeks = planState.weekly?.weeks || [];
   if (!weeks.some((w) => w.sessions || w.planned_minutes)) return `<div class="section-row"><h2>Weeks</h2></div><p class="muted-line">No workouts or planned sessions in the last 8 weeks.</p>`;
   const max = Math.max(60, ...weeks.map((w) => Math.max(w.minutes, w.planned_minutes)));
-  const width = 600, height = 186, base = 135, plot = 110, slot = (width - 20) / weeks.length, bar = Math.min(38, slot * .5);
+  const panelEl = $("#weekly-panel");
+  const panelStyle = panelEl ? getComputedStyle(panelEl) : null;
+  const padX = panelStyle ? (parseFloat(panelStyle.paddingLeft) + parseFloat(panelStyle.paddingRight)) : (window.innerWidth <= 860 ? 34 : 50);
+  const innerWidth = panelEl?.clientWidth ? Math.floor(panelEl.clientWidth - padX) : (window.innerWidth <= 860 ? 305 : 580);
+  const width = Math.max(260, innerWidth);
+  const height = 192, base = 136, plot = 108, slot = (width - 16) / weeks.length, bar = Math.min(38, Math.max(12, slot * .5));
+  const xStep = slot < 56 ? Math.ceil(56 / slot) : 1;
   const bars = weeks.map((w, i) => {
-    const x = 10 + slot * (i + .5);
+    const x = 8 + slot * (i + .5);
     const done = w.minutes / max * plot, planned = w.planned_minutes / max * plot;
+    const showX = i === weeks.length - 1 || (weeks.length - 1 - i) % xStep === 0;
+    const showLoad = w.rpe_load && (slot >= 60 || i === weeks.length - 1 || (w.minutes > 0 && showX));
+    const showVal = w.minutes && (slot >= 34 || w.minutes === max);
     const label = `Week of ${longDate(w.week_start)}: ${integer.format(w.minutes)} min recorded in ${w.sessions} sessions${w.planned_minutes ? `, ${w.planned_minutes} min planned` : ""}${w.rpe_load ? t(", effort load {n} from {k} rated", { n: integer.format(w.rpe_load), k: w.rated_sessions }) : ""}`;
     return `<g role="img" aria-label="${escape(label)}"><title>${escape(label)}</title>
       ${planned ? `<rect class="week-planned" x="${x - bar / 2 - 4}" y="${base - planned}" width="${bar + 8}" height="${planned}" rx="3"/>` : ""}
       ${done ? `<rect class="week-done" x="${x - bar / 2}" y="${base - done}" width="${bar}" height="${done}" rx="2"/>` : ""}
-      <text class="overview-value" x="${x}" y="${base - Math.max(done, planned) - 6}" text-anchor="middle">${w.minutes ? integer.format(w.minutes) : ""}</text>
-      <text class="overview-axis" x="${x}" y="${base + 16}" text-anchor="middle">${escape(new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(new Date(`${w.week_start}T12:00:00`)))}</text>
-      ${w.rpe_load ? `<text class="overview-axis week-load" x="${x}" y="${base + 32}" text-anchor="middle">${escape(t("load {n}", { n: integer.format(w.rpe_load) }))}</text>` : ""}</g>`;
+      ${showVal ? `<text class="overview-value" x="${x}" y="${base - Math.max(done, planned) - 6}" text-anchor="middle">${integer.format(w.minutes)}</text>` : ""}
+      ${showX ? `<text class="overview-axis" x="${x}" y="${base + 18}" text-anchor="middle">${escape(new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(new Date(`${w.week_start}T12:00:00`)))}</text>` : ""}
+      ${showLoad ? `<text class="overview-axis week-load" x="${x}" y="${base + 34}" text-anchor="middle">${escape(t(slot < 60 ? "{n}" : "load {n}", { n: integer.format(w.rpe_load) }))}</text>` : ""}</g>`;
   }).join("");
-  return `<div class="section-row"><h2>Weeks</h2><span class="legend"><span class="legend-done"></span>Recorded min <span class="legend-planned"></span>Planned min</span></div>
+  return `<div class="section-row"><h2>Weeks</h2><span class="legend"><span class="legend-item"><span class="legend-done"></span>${escape(t("Recorded min"))}</span><span class="legend-item"><span class="legend-planned"></span>${escape(t("Planned min"))}</span></span></div>
     <svg class="weekly-svg" viewBox="0 0 ${width} ${height}" role="group" aria-label="Minutes per week, recorded and planned"><line class="overview-grid" x1="0" y1="${base}" x2="${width}" y2="${base}"/>${bars}</svg>
     <p class="option-note">${escape(t(planState.weekly.note))}${escape(t(" The assistant reads the same totals with get_weekly_summary."))}</p>`;
 }
@@ -435,4 +452,10 @@ async function loadActivity() {
 }
 
 $("#nav-plan").addEventListener("click", () => showView("plan"));
+let planResizeTimer;
+window.addEventListener("resize", () => {
+  if (state.view !== "plan" || !planState.weekly) return;
+  clearTimeout(planResizeTimer);
+  planResizeTimer = setTimeout(() => { $("#weekly-panel").innerHTML = weeklyView(); }, 150);
+});
 refreshPendingBadge();

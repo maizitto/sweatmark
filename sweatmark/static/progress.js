@@ -3,17 +3,18 @@
 // Progress: personal bests and aerobic efficiency (records.py). Uses helpers from app.js.
 
 const progressState = { months: localStorage.getItem("sweatmark-records-range") ?? "12", seq: 0,
-  basis: localStorage.getItem("sweatmark-load-basis") || "effort", mapSport: localStorage.getItem("sweatmark-map-sport") ?? "running", mapArea: 0, map: null };
+  basis: localStorage.getItem("sweatmark-load-basis") || "effort", mapSport: localStorage.getItem("sweatmark-map-sport") ?? "running", mapArea: 0, map: null, lastLoad: null, lastTrend: null };
 
 const clock = (seconds) => {
   const total = Math.round(seconds), h = Math.floor(total / 3600), m = Math.floor(total % 3600 / 60), s = total % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
 };
 const shortDay = (iso) => new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "2-digit" }).format(new Date(`${iso}T12:00:00`));
+const efFormat = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function effortCell(effort, main, extra) {
   if (!effort) return `<td class="record-empty">—</td>`;
-  return `<td><button class="record-effort" data-open-record="${escape(effort.workout_id)}" title="${escape(t("Open the workout"))}"><strong>${escape(main)}</strong><small>${escape(extra)} · ${escape(shortDay(effort.date))}</small></button></td>`;
+  return `<td><button class="record-effort" data-open-record="${escape(effort.workout_id)}" title="${escape(t("Open the workout"))}"><strong>${escape(main)}</strong><small><span class="rec-extra">${escape(extra)}</span><span class="rec-sep"> · </span><span class="rec-date">${escape(shortDay(effort.date))}</span></small></button></td>`;
 }
 
 function recordsTable(rows, firstLabel, cell) {
@@ -35,6 +36,7 @@ function renderRecords(result) {
 }
 
 function renderEfficiency(result) {
+  progressState.lastTrend = result;
   const points = result.points;
   const head = `<div class="section-row"><h2>${escape(t("Aerobic efficiency"))}</h2>${result.change ? `<span class="trend-pill ${result.change.pct >= 0 ? "up" : "down"}">${escape(t("Last 5 runs {sign}{pct}% vs the 5 before", { sign: result.change.pct > 0 ? "+" : "", pct: nf.format(result.change.pct) }))}</span>` : ""}</div>`;
   const note = `<p class="option-note">${escape(t(result.rule))}${escape(t(" Assistants read it with get_efficiency_trend."))}</p>`;
@@ -42,7 +44,9 @@ function renderEfficiency(result) {
     $("#efficiency-panel").innerHTML = `${head}<p class="muted-line">${escape(t("At least two steady runs are needed in the last {n} months.", { n: Math.round((Date.now() - new Date(result.since)) / 2.63e9) }))}</p>${note}`;
     return;
   }
-  const width = 1000, height = 250, left = 52, right = 16, top = 14, bottom = 216;
+  const panelWidth = $("#efficiency-panel")?.clientWidth || 0;
+  const width = Math.max(260, Math.round(panelWidth ? panelWidth - (window.innerWidth <= 860 ? 36 : 48) : (window.innerWidth <= 860 ? 305 : 1000)));
+  const height = width < 500 ? 220 : 250, left = 46, right = 14, top = 14, bottom = height - 34;
   // From two weeks before the first run shown (not the start of the period), so a short history is not squeezed.
   const start = Math.max(new Date(`${result.since}T12:00:00`).getTime(), new Date(`${points[0].date}T12:00:00`).getTime() - 14 * 864e5);
   const end = Date.now();
@@ -50,32 +54,40 @@ function renderEfficiency(result) {
   const low = Math.min(...values) * .97, high = Math.max(...values) * 1.03;
   const x = (iso) => left + (new Date(`${iso}T12:00:00`).getTime() - start) / Math.max(1, end - start) * (width - left - right);
   const y = (value) => bottom - (value - low) / Math.max(1e-6, high - low) * (bottom - top);
-  const grid = [0, .5, 1].map((f) => { const v = low + (high - low) * f; return `<line class="overview-grid" x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}"/><text class="overview-axis" x="${left - 6}" y="${y(v) + 3}" text-anchor="end">${v.toFixed(2)}</text>`; }).join("");
+  const grid = [0, .5, 1].map((f) => { const v = low + (high - low) * f; return `<line class="overview-grid" x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}"/><text class="overview-axis" x="${left - 6}" y="${y(v) + 4}" text-anchor="end">${efFormat.format(v)}</text>`; }).join("");
   const months = [];
   for (let d = new Date(start); d.getTime() <= end; d.setMonth(d.getMonth() + 1, 1)) months.push(new Date(d.getFullYear(), d.getMonth(), 1));
   if (months.length < 3) {  // under three months: weekly ticks instead
     months.length = 0;
     for (let d = new Date(start); d.getTime() <= end; d.setDate(d.getDate() + 7)) months.push(new Date(d));
   }
-  const step = Math.ceil(months.length / 8);
-  const ticks = months.filter((m, i) => i % step === 0 && m.getTime() >= start).map((m) => {
+  const labelW = 54;
+  let lastTickRight = -Infinity;
+  const ticks = months.filter((m) => m.getTime() >= start).map((m) => {
     const iso = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}-${String(m.getDate()).padStart(2, "0")}`;
     const label = months.length && (months[1]?.getTime() - months[0]?.getTime()) < 20 * 864e5
       ? new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" }).format(m) : new Intl.DateTimeFormat(LOCALE, { month: "short" }).format(m);
-    return `<text class="overview-axis" x="${x(iso)}" y="${bottom + 22}" text-anchor="middle">${escape(label)}</text>`;
+    const tx = x(iso);
+    const anchor = tx < left + labelW / 2 ? "start" : tx > width - right - labelW / 2 ? "end" : "middle";
+    const lLeft = anchor === "start" ? tx : anchor === "end" ? tx - labelW : tx - labelW / 2;
+    const lRight = lLeft + labelW;
+    if (lLeft < lastTickRight + 12 || lRight > width - right + 4) return "";
+    lastTickRight = lRight;
+    return `<text class="overview-axis" x="${tx}" y="${bottom + 22}" text-anchor="${anchor}">${escape(label)}</text>`;
   }).join("");
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(p.date).toFixed(1)} ${y(p.rolling_median).toFixed(1)}`).join(" ");
   const dots = points.map((p) => {
-    const label = t("{date}: {ef} m/min per bpm · {pace} /km at {hr} bpm, {min} min", { date: shortDay(p.date), ef: p.ef.toFixed(2), pace: clock(p.pace_s_km), hr: p.fc_avg, min: p.minutes });
+    const label = t("{date}: {ef} m/min per bpm · {pace} /km at {hr} bpm, {min} min", { date: shortDay(p.date), ef: efFormat.format(p.ef), pace: clock(p.pace_s_km), hr: p.fc_avg, min: p.minutes });
     return `<circle class="ef-dot" cx="${x(p.date).toFixed(1)}" cy="${y(p.ef).toFixed(1)}" r="6" data-open-record="${escape(p.workout_id)}" tabindex="0" role="button" aria-label="${escape(label)}"><title>${escape(label)}</title></circle>`;
   }).join("");
-  $("#efficiency-panel").innerHTML = `${head}<span class="legend"><span class="legend-dot"></span>${escape(t("One run"))} <span class="legend-line"></span>${escape(t("Median of 5"))}</span>
+  $("#efficiency-panel").innerHTML = `${head}<span class="legend"><span class="legend-item"><span class="legend-dot"></span>${escape(t("One run"))}</span><span class="legend-item"><span class="legend-line"></span>${escape(t("Median of 5"))}</span></span>
     <svg class="weekly-svg efficiency-svg" viewBox="0 0 ${width} ${height}" role="group" aria-label="${escape(t("Efficiency per run over time"))}">${grid}${ticks}<path class="ef-line" d="${line}"/>${dots}</svg>${note}`;
 }
 
 // -- Training load: fitness, fatigue, form (load.py) ------------------------------
 
 function renderLoad(result) {
+  progressState.lastLoad = result;
   const switcher = `<div class="range-switch" role="group" aria-label="${escape(t("Load basis"))}">${[["effort", "Effort × minutes"], ["hr", "Heart-rate zones"]].map(([value, label]) =>
     `<button class="chip-button" data-basis="${value}" aria-pressed="${value === result.basis}">${escape(t(label))}</button>`).join("")}</div>`;
   const head = (pills) => `<div class="section-row"><h2>${escape(t("Training load"))}</h2>${switcher}</div>${pills}`;
@@ -91,22 +103,36 @@ function renderLoad(result) {
   const c = result.current;
   const pills = `<div class="load-pills"><span><small>${escape(t("Fitness"))}</small><strong>${integer.format(c.fitness)}</strong></span><span><small>${escape(t("Fatigue"))}</small><strong>${integer.format(c.fatigue)}</strong></span><span class="${c.form < -10 ? "low" : c.form > 5 ? "high" : ""}"><small>${escape(t("Form"))}</small><strong>${c.form > 0 ? "+" : ""}${integer.format(c.form)}</strong></span><span><small>${escape(t("Workouts with a load"))}</small><strong>${result.coverage.with_load}/${result.coverage.workouts}</strong></span></div>`;
   const days = result.days;
-  const width = 1000, height = 240, left = 44, right = 12, top = 12, bottom = 206;
+  const panelEl = $("#load-panel");
+  const panelStyle = panelEl ? getComputedStyle(panelEl) : null;
+  const padX = panelStyle ? (parseFloat(panelStyle.paddingLeft) + parseFloat(panelStyle.paddingRight)) : (window.innerWidth <= 860 ? 34 : 50);
+  const width = Math.max(260, Math.floor(panelEl?.clientWidth ? panelEl.clientWidth - padX : (window.innerWidth <= 860 ? 305 : 1000)));
+  const height = width < 500 ? 210 : 240, left = 46, right = 12, top = 12, bottom = height - 34;
   const high = Math.max(10, ...days.map((d) => Math.max(d.load, d.fitness, d.fatigue))) * 1.08;
   const x = (i) => left + i / Math.max(1, days.length - 1) * (width - left - right);
   const y = (v) => bottom - v / high * (bottom - top);
   const barWidth = Math.max(1, (width - left - right) / days.length - 1);
   const bars = days.map((d, i) => d.load ? `<rect class="load-bar" x="${(x(i) - barWidth / 2).toFixed(1)}" y="${y(d.load).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${(bottom - y(d.load)).toFixed(1)}"><title>${escape(`${shortDay(d.date)}: ${integer.format(d.load)}`)}</title></rect>` : "").join("");
   const path = (key) => days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(d[key]).toFixed(1)}`).join(" ");
-  const grid = [0, .5, 1].map((f) => `<line class="overview-grid" x1="${left}" x2="${width - right}" y1="${y(high * f)}" y2="${y(high * f)}"/><text class="overview-axis" x="${left - 6}" y="${y(high * f) + 3}" text-anchor="end">${integer.format(high * f)}</text>`).join("");
-  const step = Math.ceil(days.length / 8);
-  const ticks = days.map((d, i) => i % step === 0 ? `<text class="overview-axis" x="${x(i)}" y="${bottom + 22}" text-anchor="middle">${escape(shortDay(d.date))}</text>` : "").join("");
+  const grid = [0, .5, 1].map((f) => `<line class="overview-grid" x1="${left}" x2="${width - right}" y1="${y(high * f)}" y2="${y(high * f)}"/><text class="overview-axis" x="${left - 6}" y="${y(high * f) + 4}" text-anchor="end">${integer.format(high * f)}</text>`).join("");
+  const labelW = 74;
+  let lastTickRight = -Infinity;
+  const ticks = days.map((d, i) => {
+    const tx = x(i);
+    const anchor = tx < left + labelW / 2 ? "start" : tx > width - right - labelW / 2 ? "end" : "middle";
+    const lLeft = anchor === "start" ? tx : anchor === "end" ? tx - labelW : tx - labelW / 2;
+    const lRight = lLeft + labelW;
+    if (lLeft < lastTickRight + 14) return "";
+    if (lRight > width - right + 4) return "";
+    lastTickRight = lRight;
+    return `<text class="overview-axis" x="${tx}" y="${bottom + 22}" text-anchor="${anchor}">${escape(shortDay(d.date))}</text>`;
+  }).join("");
   const rises = result.weeks.filter((w) => w.sharp_rise);
-  const weekRows = result.weeks.slice(-8).map((w) => `<tr class="${w.sharp_rise ? "rise" : ""}"><td>${escape(shortDay(w.week_start))}${w.in_progress ? ` <small>${escape(t("in progress"))}</small>` : ""}</td><td>${integer.format(w.load)}</td><td>${w.previous_4_weeks_avg == null ? "—" : integer.format(w.previous_4_weeks_avg)}</td><td>${w.change_pct == null ? "—" : `${w.change_pct > 0 ? "+" : ""}${w.change_pct}%`}${w.sharp_rise ? ` <span class="status-pill">${escape(t("sharp rise"))}</span>` : ""}</td></tr>`).join("");
-  $("#load-panel").innerHTML = `${head(pills)}<span class="legend"><span class="legend-bar"></span>${escape(t("Daily load"))} <span class="legend-line"></span>${escape(t("Fitness (42 days)"))} <span class="legend-line dashed"></span>${escape(t("Fatigue (7 days)"))}</span>
+  const weekRows = result.weeks.slice(-8).map((w) => `<tr class="${w.sharp_rise ? "rise" : ""}"><td>${escape(shortDay(w.week_start))}${w.in_progress ? ` <small>${escape(t("in progress"))}</small>` : ""}</td><td class="num">${integer.format(w.load)}</td><td class="num">${w.previous_4_weeks_avg == null ? "—" : integer.format(w.previous_4_weeks_avg)}</td><td class="num">${w.change_pct == null ? "—" : `${w.change_pct > 0 ? "+" : ""}${w.change_pct}%`}${w.sharp_rise ? ` <span class="status-pill">${escape(t("sharp rise"))}</span>` : ""}</td></tr>`).join("");
+  $("#load-panel").innerHTML = `${head(pills)}<span class="legend"><span class="legend-item"><span class="legend-bar"></span>${escape(t("Daily load"))}</span><span class="legend-item"><span class="legend-line"></span>${escape(t("Fitness (42 days)"))}</span><span class="legend-item"><span class="legend-line dashed"></span>${escape(t("Fatigue (7 days)"))}</span></span>
     <svg class="weekly-svg load-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escape(t("Fitness {f}, fatigue {g}, form {h}.", { f: integer.format(c.fitness), g: integer.format(c.fatigue), h: integer.format(c.form) }))}">${grid}${ticks}${bars}<path class="fitness-line" d="${path("fitness")}"/><path class="fatigue-line" d="${path("fatigue")}"/></svg>
     ${rises.length ? `<p class="load-warning">${icon("alert")}${escape(t(rises.length === 1 ? "1 week rose more than 30% above the 4 weeks before." : "{n} weeks rose more than 30% above the 4 weeks before.", { n: rises.length }))}</p>` : ""}
-    <div class="table-wrap"><table class="change-table load-table"><thead><tr><th>${escape(t("Week from"))}</th><th>${escape(t("Load"))}</th><th>${escape(t("Avg of 4 weeks before"))}</th><th>${escape(t("Change"))}</th></tr></thead><tbody>${weekRows}</tbody></table></div>${note}`;
+    <div class="table-wrap"><table class="change-table load-table"><thead><tr><th>${escape(t("Week from"))}</th><th class="num">${escape(t("Load"))}</th><th class="num">${escape(t("Avg of 4 weeks before"))}</th><th class="num">${escape(t("Change (%)"))}</th></tr></thead><tbody>${weekRows}</tbody></table></div>${note}`;
 }
 
 // Sleep, resting heart rate and HRV from an Apple Health export (recovery.py).
@@ -122,9 +148,9 @@ function renderRecovery(result) {
   const last = result.last_7_days, before = result.previous_28_days;
   const pill = (label, now, then) => `<span><small>${escape(label)}</small><strong>${escape(now)}</strong><small>${escape(t("28 days before: {v}", { v: then }))}</small></span>`;
   const pills = `<div class="load-pills recovery-pills">${pill(t("Sleep, last 7 days"), hours(last.sleep_min), hours(before.sleep_min))}${pill(t("Resting HR"), value(last.resting_hr, "bpm"), value(before.resting_hr, "bpm"))}${pill(t("HRV (SDNN)"), value(last.hrv_sdnn_ms, "ms"), value(before.hrv_sdnn_ms, "ms"))}</div>`;
-  const rows = result.weeks.filter((w) => w.days_with_data).slice(-8).map((w) => `<tr><td>${escape(shortDay(w.week_start))}</td><td>${w.days_with_data}</td><td>${hours(w.sleep_min)}</td><td>${value(w.resting_hr, "bpm")}</td><td>${value(w.hrv_sdnn_ms, "ms")}</td></tr>`).join("");
+  const rows = result.weeks.filter((w) => w.days_with_data).slice(-8).map((w) => `<tr><td>${escape(shortDay(w.week_start))}</td><td class="num">${w.days_with_data}</td><td class="num">${hours(w.sleep_min)}</td><td class="num">${value(w.resting_hr, "bpm")}</td><td class="num">${value(w.hrv_sdnn_ms, "ms")}</td></tr>`).join("");
   const stale = `<p class="option-note">${escape(t("Latest day with values: {day}. Import a newer Apple Health export to update.", { day: shortDay(result.latest_day) }))}</p>`;
-  $("#recovery-panel").innerHTML = `${head}${pills}${rows ? `<div class="table-wrap"><table class="change-table load-table"><thead><tr><th>${escape(t("Week from"))}</th><th>${escape(t("Days"))}</th><th>${escape(t("Sleep"))}</th><th>${escape(t("Resting HR"))}</th><th>HRV</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}${stale}${note}`;
+  $("#recovery-panel").innerHTML = `${head}${pills}${rows ? `<div class="table-wrap"><table class="change-table load-table recovery-table"><thead><tr><th>${escape(t("Week from"))}</th><th class="num">${escape(t("Days"))}</th><th class="num">${escape(t("Sleep"))}</th><th class="num">${escape(t("Resting HR"))}</th><th class="num">HRV</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}${stale}${note}`;
 }
 
 // -- All routes of one area (heatmap.py), drawn by routemap.js ------------------
@@ -208,7 +234,16 @@ $("#progress-view").addEventListener("click", (event) => {
   } else progressState.mapArea = Number(area.dataset.mapArea);
   loadHeatmap().catch((error) => toast(error.message, true));
 });
-window.addEventListener("resize", () => { if (state.view === "progress") progressState.routeMap?.resize(); });
+let progressResizeTimer;
+window.addEventListener("resize", () => {
+  if (state.view !== "progress") return;
+  progressState.routeMap?.resize();
+  clearTimeout(progressResizeTimer);
+  progressResizeTimer = setTimeout(() => {
+    if (progressState.lastLoad) renderLoad(progressState.lastLoad);
+    if (progressState.lastTrend) renderEfficiency(progressState.lastTrend);
+  }, 150);
+});
 $("#progress-view").addEventListener("change", async (event) => {
   if (!event.target.matches("[data-map-tiles]")) return;
   try {

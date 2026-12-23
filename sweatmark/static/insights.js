@@ -62,7 +62,7 @@ function repsTable(workout, reps) {
     <td>${numeric(r.in_target_pct) ? `<span class="in-target${r.in_target_pct >= 80 ? " good" : ""}">${r.in_target_pct}%</span>` : "—"}</td></tr>`).join("");
   const title = reps.name ? t("Structured workout: {name}", { name: reps.name }) : t("Structured workout");
   return `<div class="insight-block"><h3 class="detail-section-title">${escape(title)} · ${escape(t("{n} reps", { n: reps.reps.length }))}</h3>
-    <div class="table-wrap"><table class="lap-table"><thead><tr><th>REP</th><th>${escape(t("DISTANCE"))}</th><th>TIME</th><th>${power ? "W" : "/KM"}</th><th>BPM</th><th>${escape(t("TARGET"))}</th><th>${escape(t("IN TARGET"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-wrap"><table class="lap-table"><thead><tr><th>${escape(t("Rep"))}</th><th>${escape(t("Distance"))}</th><th>${escape(t("Time"))}</th><th>${power ? "W" : "/km"}</th><th>bpm</th><th>${escape(t("Target"))}</th><th>${escape(t("In target"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
     <p class="chart-note">${escape(t("Work steps as the watch recorded them. In target: share of the rep's active time inside the range."))}</p></div>`;
 }
 
@@ -115,7 +115,9 @@ $("#detail-card").addEventListener("change", async (event) => {
 function gapChart(result) {
   const points = result.points;
   if (points.length < 2) return `<p class="muted-line">${escape(t("Not enough distance samples in both workouts to compare."))}</p>`;
-  const width = 500, height = 196, left = 44, right = 12, top = 26, bottom = 150;
+  const panelWidth = $("#compare-panel")?.clientWidth || 0;
+  const width = Math.max(260, Math.round(panelWidth ? panelWidth - 28 : (window.innerWidth <= 860 ? 280 : 500)));
+  const height = 196, left = 46, right = 12, top = 26, bottom = 150;
   const gaps = points.map((p) => p.gap_s);
   const extent = Math.max(5, ...gaps.map(Math.abs)) * 1.1;
   const x = (m) => left + m / result.common_m * (width - left - right);

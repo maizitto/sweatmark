@@ -253,6 +253,28 @@ class BrowserTests(unittest.TestCase):
               .slice(0, 5).map((el) => el.tagName + '.' + el.className)""")
             self.assertLessEqual(overflow, 1, f"{view} scrolls sideways on a 375 px screen: {wide}")
 
+    def test_theme_and_narrow_phone(self):
+        page = self.page
+        page.click("#nav-settings")
+        page.click("[data-theme-choice=dark]")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        self.assertEqual(page.evaluate("getComputedStyle(document.body).backgroundColor"), "rgb(14, 14, 14)")
+        self.assertEqual(page.evaluate("getComputedStyle(document.documentElement).backgroundColor"), "rgb(14, 14, 14)")
+        page.reload()
+        expect(page.locator("#nav-count")).to_have_text("7")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        page.click("#nav-settings")
+        page.click("[data-theme-choice='']")
+        expect(page.locator("[data-theme-choice='']")).to_have_attribute("aria-pressed", "true")
+        self.assertIsNone(page.evaluate("document.documentElement.getAttribute('data-theme')"))
+        page.set_viewport_size({"width": 320, "height": 812})
+        for view in ["library", "plan", "progress", "export", "settings"]:
+            page.evaluate(f"showView('{view}')")
+            page.wait_for_timeout(300)
+            scroll_width = page.evaluate("document.documentElement.scrollWidth")
+            inner_width = page.evaluate("window.innerWidth")
+            self.assertLessEqual(scroll_width, inner_width, f"{view} scrolls sideways on a 320 px screen ({scroll_width} > {inner_width})")
+
 
 @unittest.skipIf(sync_playwright is None, "Playwright is not installed")
 class SandboxTourTests(unittest.TestCase):

@@ -96,9 +96,9 @@ function renderLibrary() {
   $("#workout-table-wrap").hidden = list.length === 0;
   $("#list-subtitle").textContent = state.workouts.length ? t("Select the sessions to export.") : "";
   $("#workout-rows").innerHTML = list.slice(0, state.limit).map((workout) => `<tr class="${workout.id === state.activeId ? "active" : ""}">
-    <td class="check-cell"><input type="checkbox" data-select="${escape(workout.id)}" ${state.selected.has(workout.id) ? "checked" : ""} aria-label="Select ${escape(sportName(workout.sport))} on ${escape(formatDate(workout.ts, true))}"></td>
-    <td><button class="workout-open" data-open="${escape(workout.id)}">${sportIcon(workout.sport)}<span><strong>${escape(sportName(workout.sport))}${isDemo(workout) ? '<span class="example-tag">EXAMPLE</span>' : ""}${workout.possible_duplicates ? `<span class="duplicate-tag" title="${escape(t("Looks like a second recording of the same session: open it to check."))}">${escape(t("Duplicate?"))}</span>` : ""}${workout.not_counted_duplicate_of ? `<span class="duplicate-tag not-counted" title="${escape(t("Left out of the counts as a second recording."))}">${escape(t("Not counted"))}</span>` : ""}</strong><small>${escape(formatDate(workout.ts))} · ${escape(formatTime(workout.ts))}${workout.feel?.rpe ? ` · <span class="rpe-chip" title="${escape(t("Effort {n}/10", { n: workout.feel.rpe }))}">RPE ${workout.feel.rpe}</span>` : ""}${workout.feel?.note ? ` <span class="note-mark" title="${escape(workout.feel.note)}" data-user>✎</span>` : ""}</small></span></button></td>
-    <td>${distance(workout.session.dist_m)}</td><td>${duration(workout.session.dur_s)}</td><td>${dataBadge(workout)}</td></tr>`).join("");
+    <td class="check-cell"><label class="check-hit"><input type="checkbox" data-select="${escape(workout.id)}" ${state.selected.has(workout.id) ? "checked" : ""} aria-label="${escape(t("Select {sport} on {date}", { sport: sportName(workout.sport), date: formatDate(workout.ts, true) }))}"></label></td>
+    <td class="session-cell"><button class="workout-open" data-open="${escape(workout.id)}">${sportIcon(workout.sport)}<span><strong>${escape(sportName(workout.sport))}${isDemo(workout) ? '<span class="example-tag">EXAMPLE</span>' : ""}${workout.possible_duplicates ? `<span class="duplicate-tag" title="${escape(t("Looks like a second recording of the same session: open it to check."))}">${escape(t("Duplicate?"))}</span>` : ""}${workout.not_counted_duplicate_of ? `<span class="duplicate-tag not-counted" title="${escape(t("Left out of the counts as a second recording."))}">${escape(t("Not counted"))}</span>` : ""}</strong><small><span>${escape(formatDate(workout.ts))} · ${escape(formatTime(workout.ts))}</span>${workout.feel?.rpe || workout.feel?.note ? `<span class="feel-marks">${workout.feel?.rpe ? `<span class="rpe-chip" title="${escape(t("Effort {n}/10", { n: workout.feel.rpe }))}">RPE ${workout.feel.rpe}</span>` : ""}${workout.feel?.note ? `<span class="note-mark" title="${escape(workout.feel.note)}" data-user>${icon("edit")}</span>` : ""}</span>` : ""}</small></span></button></td>
+    <td class="distance-cell">${distance(workout.session.dist_m)}</td><td class="time-cell">${duration(workout.session.dur_s)}</td><td class="status-cell">${dataBadge(workout)}</td></tr>`).join("");
   const selectedVisible = list.filter((w) => state.selected.has(w.id)).length;
   $("#select-all").checked = list.length > 0 && selectedVisible === list.length;
   $("#select-all").indeterminate = selectedVisible > 0 && selectedVisible < list.length;
@@ -116,19 +116,24 @@ function renderOverviewCharts(list) {
     $("#distance-chart").innerHTML = '<p class="overview-chart-empty">No distances available.</p>';
   } else {
     const maximum = Math.max(1, ...recent.map((w) => w.session.dist_m / 1000));
-    const left = 34, plotWidth = 538, baseline = 125, plotHeight = 85;
-    const slot = plotWidth / recent.length, barWidth = Math.min(46, slot * .6);
+    const width = Math.max(260, Math.round($("#distance-chart").clientWidth || (window.innerWidth <= 860 ? 310 : 600)));
+    const height = width < 420 ? 172 : 165;
+    const left = 36, right = 10, plotWidth = width - left - right, baseline = height - 40, plotHeight = height - 76;
+    const slot = plotWidth / recent.length, barWidth = Math.min(46, Math.max(14, slot * .6));
     const grid = [0, .5, 1].map((fraction) => {
       const y = baseline - fraction * plotHeight;
-      return `<line class="overview-grid" x1="${left}" y1="${y}" x2="585" y2="${y}"/><text class="overview-axis" x="25" y="${y + 3}" text-anchor="end">${nf.format(maximum * fraction)}</text>`;
+      return `<line class="overview-grid" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text class="overview-axis" x="${left - 8}" y="${y + 4}" text-anchor="end">${nf.format(maximum * fraction)}</text>`;
     }).join("");
+    const xStep = slot < 56 ? Math.ceil(56 / slot) : 1;
     const bars = recent.map((w, index) => {
-      const value = w.session.dist_m / 1000, height = value / maximum * plotHeight;
+      const value = w.session.dist_m / 1000, heightPx = value / maximum * plotHeight;
       const center = left + slot * (index + .5);
       const label = `${sportName(w.sport)}, ${formatDate(w.ts, true)}, ${formatTime(w.ts)}: ${distance(w.session.dist_m)}`;
-      return `<g class="distance-column ${w.id === state.activeId ? "active" : ""}" data-chart-open="${escape(w.id)}" role="button" tabindex="0" aria-label="${escape(label)}"><title>${escape(label)}</title><rect class="chart-hitbox" x="${center - slot / 2}" y="12" width="${slot}" height="145"/><rect class="distance-bar" x="${center - barWidth / 2}" y="${baseline - height}" width="${barWidth}" height="${height}" rx="3"/><text class="overview-value" x="${center}" y="${baseline - height - 7}" text-anchor="middle">${nf.format(value)}</text><text class="overview-axis" x="${center}" y="148" text-anchor="middle">${escape(formatDate(w.ts))}</text></g>`;
+      const showX = index === recent.length - 1 || (recent.length - 1 - index) % xStep === 0;
+      const showVal = slot >= 34 || value === maximum;
+      return `<g class="distance-column ${w.id === state.activeId ? "active" : ""}" data-chart-open="${escape(w.id)}" role="button" tabindex="0" aria-label="${escape(label)}"><title>${escape(label)}</title><rect class="chart-hitbox" x="${center - slot / 2}" y="12" width="${slot}" height="${baseline + 12}"/><rect class="distance-bar" x="${center - barWidth / 2}" y="${baseline - heightPx}" width="${barWidth}" height="${heightPx}" rx="3"/>${showVal ? `<text class="overview-value" x="${center}" y="${baseline - heightPx - 7}" text-anchor="middle">${nf.format(value)}</text>` : ""}${showX ? `<text class="overview-axis" x="${center}" y="${baseline + 22}" text-anchor="middle">${escape(formatDate(w.ts))}</text>` : ""}</g>`;
     }).join("");
-    $("#distance-chart").innerHTML = `<svg class="distance-overview-svg" viewBox="0 0 600 165" role="group" aria-label="Distances in kilometres, from oldest to newest session">${grid}${bars}</svg>`;
+    $("#distance-chart").innerHTML = `<svg class="distance-overview-svg" viewBox="0 0 ${width} ${height}" role="group" aria-label="Distances in kilometres, from oldest to newest session">${grid}${bars}</svg>`;
   }
 
   const times = new Map();
@@ -199,7 +204,7 @@ function renderDetail() {
     + (w.not_counted_duplicate_of ? `<div class="quality-note duplicate-note">${icon("file")}<span>${escape(t("Not counted: marked as a second recording of another workout. It stays in the library but is left out of weekly totals, load, gear distance, records and trends."))}
     <span class="duplicate-actions"><button type="button" class="link-button" data-open-duplicate="${escape(w.not_counted_duplicate_of)}">${escape(t("Open the counted one"))}</button><button type="button" class="link-button" data-count-again>${escape(t("Count it again"))}</button></span></span></div>` : "");
   const qualityNotes = duplicateNotes + (issues.length ? issues.map((item) => `<div class="quality-note ${item.level === "info" ? "" : "warning"}">${icon(item.level === "info" ? "file" : "alert")}<span>${escape(t(item.message))}</span></div>`).join("") : (duplicateNotes ? "" : `<div class="quality-note">${icon("check")}<span>No issues reported.</span></div>`));
-  $("#detail-card").innerHTML = `<button type="button" class="detail-back"><span aria-hidden="true">↑</span><span>Back to sessions</span></button><div class="detail-header">${sportIcon(w.sport)}<div><h2>${escape(sportName(w.sport))}${isDemo(w) ? ' <span class="example-tag">EXAMPLE</span>' : ""}</h2><small>${escape(formatDate(w.ts, true))} · ${escape(formatTime(w.ts))}</small></div>${dataBadge(listEntry)}</div>
+  $("#detail-card").innerHTML = `<button type="button" class="detail-back">${icon("arrow-up")}<span>Back to sessions</span></button><div class="detail-header">${sportIcon(w.sport)}<div><h2>${escape(sportName(w.sport))}${isDemo(w) ? ' <span class="example-tag">EXAMPLE</span>' : ""}</h2><small>${escape(formatDate(w.ts, true))} · ${escape(formatTime(w.ts))}</small></div>${dataBadge(listEntry)}</div>
     <div class="detail-stats"><div class="detail-stat"><small>Distance</small><strong>${metricValue(numeric(session.dist_m) ? session.dist_m / 1000 : null, "km")}</strong></div><div class="detail-stat"><small>Active time</small><strong>${escape(duration(session.dur_s))}</strong></div><div class="detail-stat"><small>Avg HR</small><strong>${metricValue(session.fc_avg, "bpm")}</strong></div></div>
     ${feelSection(w.feel || {})}
     <section class="insights-section" id="detail-insights" aria-live="polite"></section>
@@ -232,7 +237,7 @@ function routeSection(w) {
   const xs = kept.map((row) => row[lo] * scaleX), ys = kept.map((row) => -row[la]);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const span = Math.max(maxX - minX, maxY - minY) || 1e-6;
-  const size = 300, pad = 14, unit = (size - 2 * pad) / span;
+  const size = 300, pad = 16, unit = (size - 2 * pad) / span;
   const width = Math.max(120, (maxX - minX) * unit + 2 * pad), height = Math.max(120, (maxY - minY) * unit + 2 * pad);
   const px = (i) => (pad + (xs[i] - minX) * unit + (width - 2 * pad - (maxX - minX) * unit) / 2).toFixed(1);
   const py = (i) => (pad + (ys[i] - minY) * unit + (height - 2 * pad - (maxY - minY) * unit) / 2).toFixed(1);
@@ -242,7 +247,7 @@ function routeSection(w) {
     let next = 1000;
     kept.forEach((row, i) => {
       if (numeric(row[di]) && row[di] >= next) {
-        markers += `<g class="route-km"><circle cx="${px(i)}" cy="${py(i)}" r="7"/><text x="${px(i)}" y="${(+py(i) + 3).toFixed(1)}" text-anchor="middle">${next / 1000}</text></g>`;
+        markers += `<g class="route-km"><circle cx="${px(i)}" cy="${py(i)}" r="9"/><text x="${px(i)}" y="${(+py(i) + 3.8).toFixed(1)}" text-anchor="middle">${next / 1000}</text></g>`;
         next += Math.max(1000, Math.ceil(row[di] / 1000 / 12) * 1000);
       }
     });
@@ -285,12 +290,12 @@ const SPLIT_CHOICES = [["", "Saved splits"], ["m:400", "400 m"], ["m:500", "500 
 const splitChoice = () => localStorage.getItem("sweatmark-split") || "";
 
 function lapRowsTable(fields, rows, firstLabel, showAll = false) {
-  const columns = [["i", firstLabel], ["dist_m", "METRES"], ["dur_s", "TIME"], ["pace", "/KM"], ["fc_avg", "BPM"], ["power", "WATT"]];
+  const columns = [["i", firstLabel], ["dist_m", "Metres"], ["dur_s", "Time"], ["pace", "/km"], ["fc_avg", "bpm"], ["power", "W"]];
   const present = columns.filter(([field]) => fields.includes(field) && (field !== "power" || rows.some((row) => numeric(row[fields.indexOf(field)]))));
   const cell = (row, field) => { const value = row[fields.indexOf(field)]; if (value === null || value === undefined) return "—"; if ((field === "dur_s" || field === "rest_s") && numeric(value)) { const seconds = Math.round(value); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; } return numeric(value) ? nf.format(value) : escape(value); };
   const renderRow = (row) => `<tr>${present.map(([field]) => `<td>${cell(row, field)}</td>`).join("")}</tr>`;
   const body = showAll || rows.length <= 12 ? rows.map(renderRow).join("") : rows.slice(0, 10).map(renderRow).join("") + `<tr><td colspan="${present.length}" class="lap-omitted">${escape(t("… {n} more in between …", { n: rows.length - 11 }))}</td></tr>` + renderRow(rows.at(-1));
-  return `<div class="table-wrap${showAll && rows.length > 14 ? " tall" : ""}"><table class="lap-table"><thead><tr>${present.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<div class="table-wrap${showAll && rows.length > 14 ? " tall" : ""}"><table class="lap-table"><thead><tr>${present.map(([, label]) => `<th>${escape(t(label))}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function lapTable(workout) {
@@ -299,11 +304,11 @@ function lapTable(workout) {
   const rows = swim ? workout.swim_sets : workout.laps;
   if (swim) {
     if (!fields?.length || !rows?.length) return "";
-    const columns = [["i", "SET"], ["dist_m", "METRES"], ["dur_s", "TIME"], ["pace_100m", "/100 M"], ["swolf", "SWOLF"], ["fc_avg", "BPM"], ["rest_s", "REST"]];
+    const columns = [["i", "Set"], ["dist_m", "Metres"], ["dur_s", "Time"], ["pace_100m", "/100 m"], ["swolf", "SWOLF"], ["fc_avg", "bpm"], ["rest_s", "Rest"]];
     const present = columns.filter(([field]) => fields.includes(field));
     const cell = (row, field) => { const value = row[fields.indexOf(field)]; if (value === null || value === undefined) return "—"; if ((field === "dur_s" || field === "rest_s") && numeric(value)) { const seconds = Math.round(value); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; } return numeric(value) ? nf.format(value) : escape(value); };
     const tableRows = rows.map((row) => `<tr>${present.map(([field]) => `<td>${cell(row, field)}</td>`).join("")}</tr>`).join("");
-    return `<section class="lap-section"><h3 class="detail-section-title">${t("Laps / sets from source")} · ${rows.length}</h3><div class="table-wrap"><table class="lap-table"><thead><tr>${present.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead><tbody>${tableRows}</tbody></table></div></section>`;
+    return `<section class="lap-section"><h3 class="detail-section-title">${t("Laps / sets from source")} · ${rows.length}</h3><div class="table-wrap"><table class="lap-table"><thead><tr>${present.map(([, label]) => `<th>${escape(t(label))}</th>`).join("")}</tr></thead><tbody>${tableRows}</tbody></table></div></section>`;
   }
   const hasDistance = numeric(workout.session?.dist_m) && workout.session.dist_m > 0;
   if ((!fields?.length || !rows?.length) && !hasDistance) return "";
@@ -314,7 +319,7 @@ function lapTable(workout) {
   const savedTitle = kilometreSplits ? "1 km splits" : "Laps from source";
   const picker = hasDistance ? `<label class="split-picker"><select id="split-choice" aria-label="${escape(t("Split length"))}">${SPLIT_CHOICES.map(([value, label]) => `<option value="${value}" ${(value === choice || (value === "custom" && custom)) ? "selected" : ""}>${escape(t(label))}</option>`).join("")}</select></label>
     <form class="split-custom" id="split-custom" ${custom ? "" : "hidden"}><input type="number" id="split-amount" min="0.1" step="any" value="${escape(custom.split(" ")[0] || "")}" aria-label="${escape(t("Length"))}"><select id="split-unit" aria-label="${escape(t("Unit"))}">${[["m", "m"], ["km", "km"], ["mi", "mi"], ["min", "min"]].map(([value, label]) => `<option value="${value}" ${custom.split(" ")[1] === value ? "selected" : ""}>${label}</option>`).join("")}</select><button class="button button-outline button-small" type="submit">${escape(t("Apply"))}</button></form>` : "";
-  const savedTable = rows?.length ? lapRowsTable(fields, rows, kilometreSplits ? "SPLIT" : "LAP") + (rows.length > 12 ? `<p class="chart-note">${escape(t("First 10 and last shown. The export includes all of them."))}</p>` : "") : `<p class="chart-note">${escape(t("No saved splits for this workout."))}</p>`;
+  const savedTable = rows?.length ? lapRowsTable(fields, rows, kilometreSplits ? "Split" : "Lap") + (rows.length > 12 ? `<p class="chart-note">${escape(t("First 10 and last shown. The export includes all of them."))}</p>` : "") : `<p class="chart-note">${escape(t("No saved splits for this workout."))}</p>`;
   const showSaved = !choice || (!known && !custom);
   return `<section class="lap-section"><div class="lap-toolbar"><h3 class="detail-section-title" id="split-title">${showSaved ? `${escape(t(savedTitle))} · ${rows?.length || 0}` : escape(t("Splits"))}</h3>${picker}</div><div id="split-body">${showSaved ? savedTable : `<p class="chart-note">${escape(t("Calculating…"))}</p>`}</div></section>`;
 }
@@ -399,7 +404,7 @@ async function loadSplits() {
     if (sequence !== state.detailSeq) return;
     $("#split-title").textContent = `${t("Splits every {length}", { length: splitLabel(choice) })} · ${result.rows.length}`;
     const notes = [result.estimated && t("Some values are estimated from the original laps."), result.missing_times && t("{n} splits have no time: not enough samples.", { n: result.missing_times })].filter(Boolean);
-    body.innerHTML = lapRowsTable(result.fields, result.rows, "SPLIT", true) + `<p class="chart-note">${escape([t("Calculated from the recorded data; the saved splits and the export do not change."), ...notes].join(" "))}</p>`;
+    body.innerHTML = lapRowsTable(result.fields, result.rows, "Split", true) + `<p class="chart-note">${escape([t("Calculated from the recorded data; the saved splits and the export do not change."), ...notes].join(" "))}</p>`;
   } catch (error) {
     if (sequence === state.detailSeq) body.innerHTML = `<p class="chart-note">${escape(error.message)}</p>`;
   }
@@ -468,7 +473,8 @@ function renderChart() {
     $("#workout-chart").innerHTML = `<div class="chart-empty">No data series available.<br>This metric is not in the samples or laps.</div>`;
     return;
   }
-  const width = 500, height = 195, left = 43, top = 19, right = 15, bottom = 30;
+  const width = Math.max(260, Math.round($("#workout-chart").clientWidth || (window.innerWidth <= 860 ? 305 : 500)));
+  const height = 195, left = 46, top = 16, right = 12, bottom = 32;
   const values = valid.map(([, y]) => y);
   let minY = values.reduce((a, b) => Math.min(a, b), Infinity), maxY = values.reduce((a, b) => Math.max(a, b), -Infinity);
   const observedMin = minY, observedMax = maxY;
@@ -478,7 +484,7 @@ function renderChart() {
   const x = (value) => left + (value - minX) / (maxX - minX) * (width - left - right);
   const y = (value) => height - bottom - (value - minY) / (maxY - minY) * (height - top - bottom);
   const tick = (value) => state.metric === "pace" && units !== "km/h" ? `${Math.floor(Math.round(value) / 60)}:${String(Math.round(value) % 60).padStart(2, "0")}` : integer.format(value);
-  const grids = [0, .5, 1].map((t) => { const v = minY + t * (maxY - minY), sy = y(v); return `<line class="grid" x1="${left}" y1="${sy}" x2="${width - right}" y2="${sy}"/><text x="${left - 8}" y="${sy + 3}" text-anchor="end">${tick(v)}</text>`; }).join("");
+  const grids = [0, .5, 1].map((t) => { const v = minY + t * (maxY - minY), sy = y(v); return `<line class="grid" x1="${left}" y1="${sy}" x2="${width - right}" y2="${sy}"/><text x="${left - 8}" y="${sy + 4}" text-anchor="end">${tick(v)}</text>`; }).join("");
   // Samples of one series can sit between rows of another (heart rate every 5 s, GPS every second):
   // join values of the same series unless more than 30 s apart. Laps are always joined.
   const maxGap = xUnit === "min" ? 0.5 : Infinity;
@@ -489,7 +495,7 @@ function renderChart() {
     const stride = Math.max(1, Math.ceil(segment.length / 300));
     const reduced = segment.filter((_, index) => index % stride === 0 || index === segment.length - 1);
     const coords = reduced.map(([a, b]) => `${x(a).toFixed(2)},${y(b).toFixed(2)}`).join(" ");
-    if (reduced.length === 1) return `<circle cx="${x(reduced[0][0])}" cy="${y(reduced[0][1])}" r="3" fill="#88a667" stroke="none"/>`;
+    if (reduced.length === 1) return `<circle cx="${x(reduced[0][0])}" cy="${y(reduced[0][1])}" r="3" fill="var(--accent)" stroke="none"/>`;
     return `<polygon class="area" points="${x(reduced[0][0])},${height - bottom} ${coords} ${x(reduced.at(-1)[0])},${height - bottom}"/><polyline class="curve" points="${coords}"/>`;
   }).join("");
   // First and last labels anchored inward so they stay inside the chart.
@@ -563,6 +569,29 @@ async function loadDemo() {
   finally { state.importing = false; setImportBusy(false); }
 }
 
+function updateNavScrollFade() {
+  const nav = $(".sidebar nav");
+  if (!nav) return;
+  const max = nav.scrollWidth - nav.clientWidth;
+  if (max <= 2) { delete nav.dataset.scroll; return; }
+  const left = nav.scrollLeft > 4;
+  const right = nav.scrollLeft < max - 4;
+  nav.dataset.scroll = left && right ? "both" : left ? "left" : right ? "right" : "none";
+}
+
+function centerActiveNavItem(view) {
+  const nav = $(".sidebar nav");
+  const item = $(`#nav-${view}`);
+  if (!nav || !item || !window.matchMedia("(max-width: 860px)").matches) return;
+  const max = Math.max(0, nav.scrollWidth - nav.clientWidth);
+  if (max <= 0) { updateNavScrollFade(); return; }
+  const navRect = nav.getBoundingClientRect();
+  const itemRect = item.getBoundingClientRect();
+  const target = nav.scrollLeft + (itemRect.left - navRect.left) - (nav.clientWidth - itemRect.width) / 2;
+  nav.scrollLeft = Math.max(0, Math.min(max, target));
+  updateNavScrollFade();
+}
+
 function showView(view) {
   state.view = view;
   for (const name of ["library", "plan", "diary", "progress", "export", "settings", "tour"]) {
@@ -570,6 +599,8 @@ function showView(view) {
     $(`#nav-${name}`).classList.toggle("active", view === name);
     if (view === name) $(`#nav-${name}`).setAttribute("aria-current", "page"); else $(`#nav-${name}`).removeAttribute("aria-current");
   }
+  centerActiveNavItem(view);
+  updateNavScrollFade();
   $("#breadcrumb-page").textContent = t({ library: "Library", plan: "Plan", diary: "Diary", progress: "Progress", export: "Export", settings: "Settings", tour: "Guided tour" }[view]);
   if (view === "export") schedulePreview();
   if (view === "plan") window.loadPlan?.();
@@ -579,6 +610,10 @@ function showView(view) {
   if (view === "tour") window.loadTour?.();
   history.replaceState(null, "", view === "library" ? location.pathname : `#${view}`);
   window.scrollTo({ top: 0, behavior: "instant" });
+  if (view === "library" && state.workouts.length) {
+    renderOverviewCharts(filteredWorkouts());
+    if (state.detail) renderChart();
+  }
 }
 
 function exportOptions() {
@@ -790,6 +825,8 @@ async function pollStatus() {
     const status = await (await api("/api/status")).json();
     $("#app-version").textContent = `Sweatmark · v${status.version}${status.sandbox ? ` · ${t("sandbox")}` : ""}`;
     $("#nav-tour").hidden = !status.sandbox;
+    centerActiveNavItem(state.view);
+    updateNavScrollFade();
     if (status.sandbox && state.view === "tour") window.loadTour?.(true);
     const watch = status.watch;
     if (watch) {
@@ -819,10 +856,24 @@ document.addEventListener("click", (event) => {
   if (record && event.target.closest("#import-report")) { showView("library"); openWorkout(record.dataset.openRecord); }
 });
 
+$(".sidebar nav")?.addEventListener("scroll", updateNavScrollFade, { passive: true });
+let resizeChartsTimer;
+window.addEventListener("resize", () => {
+  updateNavScrollFade();
+  clearTimeout(resizeChartsTimer);
+  resizeChartsTimer = setTimeout(() => {
+    if (state.view === "library" && state.workouts.length) {
+      renderOverviewCharts(filteredWorkouts());
+      if (state.detail) renderChart();
+    }
+  }, 150);
+});
+
 refresh().then(() => {
   // Reopening the page restores the library stored locally on this computer.
   if (!state.selected.size) state.selected = new Set(state.workouts.map((w) => w.id));
   renderLibrary();
+  updateNavScrollFade();
   // Links such as http://127.0.0.1:8765/#plan open a page directly.
   const linked = location.hash.slice(1);
   if (["plan", "diary", "progress", "export", "settings", "tour"].includes(linked)) showView(linked);

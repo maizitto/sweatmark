@@ -32,6 +32,7 @@
     "Drawn from the GPS track on this computer, without map tiles. ● start ■ finish, numbers are kilometres. GPS stays out of exports unless you include it.":
       "Disegnato dalla traccia GPS su questo computer, senza mappe. ● partenza ■ arrivo, i numeri sono chilometri. Il GPS resta fuori dalle esportazioni se non lo includi.", "Min km": "Km min", "Max km": "Km max", "With effort or note": "Con fatica o nota", "Filter by sport": "Filtra per sport", "All sports": "Tutti gli sport",
     "Dates": "Date", "From": "Da", "To": "A", "Clear filters": "Azzera filtri", "Select all filtered sessions": "Seleziona tutte le sessioni filtrate",
+    "Select {sport} on {date}": "Seleziona {sport} del {date}", "Keep change {n}": "Tieni modifica {n}",
     "SESSION": "SESSIONE", "DISTANCE": "DISTANZA", "TIME": "TEMPO", "DATA": "DATI",
     "No workouts yet": "Ancora nessun allenamento", "Import files or load the example data.": "Importa dei file o carica i dati di esempio.",
     "No sessions match the filters.": "Nessuna sessione corrisponde ai filtri.", "Waiting for your first workout": "In attesa del primo allenamento",
@@ -361,7 +362,7 @@
     "Training load": "Carico di allenamento", "Load basis": "Base del carico", "Effort × minutes": "Fatica × minuti", "Heart-rate zones": "Zone cardio",
     "Fitness": "Forma fisica", "Fatigue": "Fatica", "Form": "Forma del giorno", "Workouts with a load": "Allenamenti con carico",
     "Daily load": "Carico del giorno", "Fitness (42 days)": "Forma fisica (42 giorni)", "Fatigue (7 days)": "Fatica (7 giorni)", "in progress": "in corso", "sharp rise": "aumento brusco",
-    "Week from": "Settimana dal", "Load": "Carico", "Avg of 4 weeks before": "Media 4 settimane prima", "Change": "Variazione",
+    "Week from": "Settimana dal", "Load": "Carico", "Avg of 4 weeks before": "Media 4 settimane prima", "Change (%)": "Variazione (%)",
     "1 week rose more than 30% above the 4 weeks before.": "1 settimana è salita oltre il 30% rispetto alle 4 precedenti.",
     "Set your maximum heart rate in Settings to use heart-rate zones.": "Imposta la frequenza cardiaca massima nelle Impostazioni per usare le zone cardio.", "Open Settings": "Apri Impostazioni",
     "No rated workouts in this period: rate effort in a workout's detail, or switch to heart-rate zones.": "Nessun allenamento con voto di fatica in questo periodo: dai un voto nel dettaglio di un allenamento, o passa alle zone cardio.",
@@ -570,6 +571,15 @@
     "enabled and read_only must be true or false.": "enabled e read_only devono essere true o false.",
     "Choose a port between 1024 and 65535, other than the dashboard's.": "Scegli una porta tra 1024 e 65535, diversa da quella della dashboard.",
     "The HTTP server did not start.": "Il server HTTP non è partito.",
+    "Appearance": "Aspetto", "System": "Sistema", "Light": "Chiaro", "Dark": "Scuro",
+    "Follows your device unless you choose Light or Dark.": "Segue il dispositivo se non scegli Chiaro o Scuro.",
+    "No shoes or bikes yet. Add a pair to track distance and get a reminder when it is time to replace them.": "Ancora nessuna scarpa o bici. Aggiungine una per tenere conto dei chilometri e sapere quando è ora di cambiarla.",
+    "by Matteo Masitto": "di Matteo Masitto",
+    "Back to library": "Torna all'archivio",
+    "Data": "Dati", "Lap": "Giro", "Metres": "Metri", "/km": "/km", "bpm": "bpm",
+    "Set": "Serie", "/100 m": "/100 m", "Rest": "Recupero",
+    "Rep": "Rip", "Planned": "Previsto", "Recorded": "Registrato", "Average": "Media",
+    "Target": "Target", "In target": "Nel target",
   });
   const TARGETS = { goal: "l'obiettivo", plan: "il piano" };
   const TARGET_NAMES = { goal: "Obiettivo", plan: "Piano" };

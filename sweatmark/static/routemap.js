@@ -32,6 +32,14 @@ class RouteMap {
     this.bind();
     this.resize();
     this.fit();
+    this.onTheme = () => {
+      if (!this.root.isConnected) {
+        window.removeEventListener("sweatmark-theme-change", this.onTheme);
+        return;
+      }
+      this.draw();
+    };
+    window.addEventListener("sweatmark-theme-change", this.onTheme);
   }
 
   resize() {
@@ -128,6 +136,9 @@ class RouteMap {
 
   // Scale bar: a round distance close to a fifth of the width, at the latitude of the centre.
   renderScale(ctx, scale) {
+    const styles = getComputedStyle(document.documentElement);
+    const ink = styles.getPropertyValue("--ink").trim() || "#0a0a0a";
+    const paper = styles.getPropertyValue("--paper").trim() || "#ffffff";
     const metresPerPixel = 40075016.686 * Math.cos(latitudeAt(this.center[1]) * Math.PI / 180) / (MAP_TILE * scale);
     const target = metresPerPixel * this.width / 5;
     const nice = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000]
@@ -136,12 +147,15 @@ class RouteMap {
     const label = nice >= 1000 ? `${nf.format(nice / 1000)} km` : `${nice} m`;
     ctx.font = "12px 'IBM Plex Mono', monospace";
     if (this.tiles) {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.save();
+      ctx.globalAlpha = 0.88;
+      ctx.fillStyle = paper;
       ctx.fillRect(left - 6, base - 22, Math.max(length, ctx.measureText(label).width) + 12, 28);
+      ctx.restore();
     }
-    ctx.strokeStyle = "#0a0a0a"; ctx.lineWidth = 2;
+    ctx.strokeStyle = ink; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(left, base); ctx.lineTo(left + length, base); ctx.stroke();
-    ctx.fillStyle = "#0a0a0a"; ctx.fillText(label, left, base - 6);
+    ctx.fillStyle = ink; ctx.fillText(label, left, base - 6);
   }
 
   // Tiles of the nearest whole zoom level, stretched to the current zoom; images are reused while panning.
