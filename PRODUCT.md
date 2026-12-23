@@ -60,5 +60,5 @@ An assistant can read and propose, never edit. The athlete approves all of a sug
 
 ## Accessibility & Inclusion
 
-Light and dark themes, full keyboard use, a name on every control, no horizontal page scroll from 375 px, reduced
+Light and dark themes, full keyboard use, a name on every control, no horizontal page scroll from 320 px, reduced
 motion respected.

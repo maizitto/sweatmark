@@ -2,7 +2,9 @@
 
 Record changes, compatibility, tests and release status here. Use synthetic examples only.
 
-## Unreleased
+## 4.3.0 · 2026-12-23 · Dark theme, phone layout and analysis fixes
+
+No database change: a 4.2.0 library opens as it is. Best efforts and cardiac drift are recomputed once.
 
 - Inbox folder: with no settle time, a file whose modification time is a few milliseconds ahead of the system clock (coarse clock on Windows) is imported at once instead of skipped. This made the watcher test fail now and then on Windows CI. 247 tests.
 
@@ -31,7 +33,7 @@ Record changes, compatibility, tests and release status here. Use synthetic exam
 
 No change to calculations, storage, API or MCP tools. One new browser test covers the theme choice and the 320 px layout. Not checked on screen: the sleep and recovery table with real rows, because the example data has none.
 
-271 tests and 16 browser tests on Python 3.12, ruff and mypy clean. Not released.
+271 tests on Python 3.11, 3.12 and 3.13, 16 browser tests, ruff and mypy clean. Checked opening a 4.2.0 library with the example data.
 
 ## 4.2.0 · 2026-12-13 · FIT sensor data and session handling
 
